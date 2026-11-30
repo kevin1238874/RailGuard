@@ -446,6 +446,23 @@ Cùng các quy tắc như lượt chính. Đây chỉ là kiểm tra độ ổn 
 - **Khi val là Fels (khó, đông người), quy trình tự chọn ngưỡng chỉnh tay,** và cả hai cách học từ Moscow đều thua. Kết quả này khớp với G3 và G4.
 - **Stockerau là tập test quá dễ:** box GT + vạch tự dò đã đạt 1.000 và cấu hình gốc đạt 0.962. Chiều này không kiểm chứng được lợi ích của R/F/P/H; nó chỉ cho thấy các thành phần đó không gây hại đáng kể trên ga dễ (chênh một người, khoảng tin cậy chạm 0).
 
+### 10.7. Điểm chân: tâm đáy box hay mắt cá (trên pipeline cuối v2)
+
+Giai đoạn 1 so sánh hai cách lấy điểm chân với YOLO11n và chưa có R/F/P/H; khi đó hai cách ngang nhau (Fels 0.694 so với 0.693, [RESULTS_PHASE1.md](RESULTS_PHASE1.md)). Phép so sánh được chạy lại trên **pipeline cuối v2** (M2 v2 + P + F + R + H, `conf` 0.50, imgsz 1280, CPU) với YOLO11m-Pose. Quy tắc khai báo trước: chọn theo F1 trên Stockerau, hoà thì giữ tâm đáy box; Fels chỉ báo cáo.
+
+| Điểm chân | F1 Stockerau (val) | P Fels | R Fels | **F1 Fels** | Δ F1 Fels so với bbox (CI 95%) |
+|---|---|---|---|---|---|
+| **Tâm đáy box YOLO11m (cấu hình cuối)** | 0.963 | 0.971 | 0.613 | 0.752 | — |
+| Box từ YOLO11m-Pose + YOLO11m, tâm đáy box (đối chứng) | 0.963 | 0.957 | 0.634 | 0.763 | +0.011 (−0.003 đến +0.028) |
+| Mắt cá (độ tin cậy ≥ 0.35), thiếu thì dùng tâm đáy box | 0.963 | 0.955 | 0.655 | 0.777 | +0.025 (+0.007 đến +0.046) |
+| Mắt cá, thiếu thì UNKNOWN | 0.962 | 0.987 | 0.608 | 0.752 | +0.001 (−0.022 đến +0.028) |
+
+- **Theo quy tắc, giữ tâm đáy box:** Stockerau không phân biệt được các cách (hoà 0.963). Biến thể tâm đáy box cho lại đúng 0.752 của G3, xác nhận phép so sánh dùng đúng pipeline.
+- **Trên Fels, mắt cá + fallback hơn +0.025 F1** và khoảng tin cậy không chứa 0. Khoảng +0.011 đến từ việc pose tìm thêm người (det recall 0.805 → 0.814), phần còn lại (+0.014) từ vị trí mắt cá chính xác hơn tâm đáy box. Đây là kết quả test, **không dùng để đổi cấu hình**.
+- **Mắt cá, thiếu thì UNKNOWN** tăng precision (0.987) nhưng mất recall; F1 không đổi.
+- So với giai đoạn 1: khi R/H đã loại phần lớn bóng phản chiếu và vạch tốt hơn, sai số vị trí bàn chân trở thành nguồn lỗi đáng kể, nên mắt cá có ích hơn.
+- Code: [footpoint_eval.py](../railguard/footpoint_eval.py); kết quả: `outputs/real_eval/footpoint_v2/`.
+
 ## 11. Demo
 
 ```powershell
@@ -500,6 +517,7 @@ Cùng các quy tắc như lượt chính. Đây chỉ là kiểm tra độ ổn 
 4. **M2 học được cùng miền:** fine-tune YOLO-seg trên ảnh RailEye3D có nhãn vùng (cần thêm ga có nhãn).
 5. **Gộp thông tin theo thời gian:** giữ vạch của frame trước khi frame hiện tại bỏ cuộc.
 6. **Xác định quy ước nhãn** (dung sai quanh L) trên một val có đủ người đứng sát vạch.
+7. **Điểm chân bằng mắt cá (YOLO11m-Pose, thiếu thì dùng box):** +0.025 F1 trên Fels (mục 10.7); cần một val khó hơn Stockerau để chọn một cách hợp lệ.
 
 ## 14. Tái lập
 
@@ -522,6 +540,7 @@ Cùng các quy tắc như lượt chính. Đây chỉ là kiểm tra độ ổn 
 .\.venv\Scripts\python.exe -m railguard g3 --jobs 12                   # G3: chấm Fels một lần
 .\.venv\Scripts\python.exe -m railguard g4 --jobs 12                   # G4: phân tích lỗi
 .\.venv\Scripts\python.exe -m railguard g5-swap --jobs 12              # G5: đổi chiều
+.\.venv\Scripts\python.exe -m railguard.footpoint_eval                 # mục 10.7: tâm đáy box hay mắt cá
 .\.venv\Scripts\python.exe -m railguard demo --check                   # demo khớp G3
 ```
 
@@ -533,5 +552,6 @@ Cùng các quy tắc như lượt chính. Đây chỉ là kiểm tra độ ổn 
 | `m2_select/` | G1: điểm từng ảnh và từng tổ hợp (`train_frames.csv`, `val_frames.csv`), `summary.md`, `selection.json` |
 | `seg_m2/` | G1b: lượt train YOLO-seg (`train/weights/best.pt`), `eval.json` |
 | `g2/`, `g3/`, `g4/`, `g5_swap/` | G2–G5: lựa chọn, ablation, kết quả test, phân tích lỗi (`renders/`), đổi chiều |
+| `footpoint_v2/` | Mục 10.7: so sánh điểm chân trên pipeline cuối (`footpoint.csv`, `footpoint.json`) |
 
 Thư mục `outputs/` và `data/` không được commit (`.gitignore`). Chạy lại các lệnh trên với cùng nhãn và cùng trọng số sẽ cho lại các con số này. Riêng train YOLO-seg trên GPU có thể khác một chút giữa các máy.

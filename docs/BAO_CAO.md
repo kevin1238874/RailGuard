@@ -279,6 +279,21 @@ Theo frame: precision 1.000, recall 0.895, F1 0.945; 16/273 frame UNKNOWN (hệ 
 
 Vai trò của từng thành phần giống hệt ở v1: R tăng precision, F tăng recall, H loại bóng phản chiếu khi chỉ có L, P giúp tìm vạch ở thêm frame khi đi cùng F.
 
+### 6.6. Điểm chân: tâm đáy box hay mắt cá
+
+Ở giai đoạn đầu (YOLO11n, chưa có R/F/P/H), lấy điểm chân bằng mắt cá (YOLO-Pose) không hơn tâm đáy box (Fels 0.693 so với 0.694). Phép so sánh được chạy lại trên **pipeline cuối v2** với YOLO11m-Pose, theo quy tắc khai báo trước: chọn theo F1 trên Stockerau, hoà thì giữ tâm đáy box.
+
+| Điểm chân | F1 Stockerau (val) | P Fels | R Fels | **F1 Fels** | Δ F1 Fels so với bbox (CI 95%) |
+|---|---|---|---|---|---|
+| **Tâm đáy box YOLO11m (cấu hình cuối)** | 0.963 | 0.971 | 0.613 | 0.752 | — |
+| Box từ YOLO11m-Pose + YOLO11m, tâm đáy box (đối chứng) | 0.963 | 0.957 | 0.634 | 0.763 | +0.011 (−0.003 đến +0.028) |
+| Mắt cá (độ tin cậy ≥ 0.35), thiếu thì dùng tâm đáy box | 0.963 | 0.955 | 0.655 | 0.777 | +0.025 (+0.007 đến +0.046) |
+| Mắt cá, thiếu thì UNKNOWN | 0.962 | 0.987 | 0.608 | 0.752 | +0.001 (−0.022 đến +0.028) |
+
+- **Stockerau không phân biệt được** (hoà 0.963), nên cấu hình cuối **giữ tâm đáy box**.
+- **Trên Fels, mắt cá (thiếu thì dùng box) hơn +0.025 F1**, khoảng tin cậy không chứa 0: khoảng một nửa nhờ pose tìm thêm người, một nửa nhờ vị trí mắt cá chính xác hơn. Vì là kết quả test nên chỉ được ghi nhận như một hướng phát triển.
+- Khi đã loại được bóng phản chiếu và dò vạch tốt hơn, sai số vị trí bàn chân mới trở thành nguồn lỗi đáng kể; điều này giải thích vì sao kết luận khác với giai đoạn đầu.
+
 ## 7. So sánh v1 và v2
 
 | | v1 (phát triển) | v2 (kiểm chứng) |
@@ -400,6 +415,7 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 2. **Người bị che khuất:** fine-tune detector trên các ga RailEye3D khác, hoặc phát hiện phần nhìn thấy được như đầu và vai rồi suy ra vị trí chân.
 3. **Làm R bền hơn khi E sai,** ví dụ chỉ áp R khi E có đủ bằng chứng.
 4. **Bộ dò vạch học được cùng miền:** fine-tune YOLO-seg trên ảnh RailEye3D có nhãn vùng.
+5. **Điểm chân bằng mắt cá** (YOLO11m-Pose, thiếu thì dùng box): +0.025 F1 trên Fels (mục 6.6); cần một val khó hơn Stockerau để chọn một cách hợp lệ.
 
 ## Phụ lục: tái lập
 
@@ -418,6 +434,7 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 .\.venv\Scripts\python.exe -m railguard g3 --jobs 12
 .\.venv\Scripts\python.exe -m railguard g4 --jobs 12
 .\.venv\Scripts\python.exe -m railguard g5-swap --jobs 12
+.\.venv\Scripts\python.exe -m railguard.footpoint_eval   # mục 6.6: tâm đáy box hay mắt cá
 
 # demo (v2, so sánh với v1 hoặc gốc); --check để so với kết quả test
 .\.venv\Scripts\python.exe -m railguard demo
