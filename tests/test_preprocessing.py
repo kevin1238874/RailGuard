@@ -23,7 +23,6 @@ from railguard.preprocessing import (
     median_blur,
     resolve_pipeline,
 )
-from railguard.temporal import TemporalMedianBackground, temporal_median_background
 
 
 def _gradient(height=32, width=64):
@@ -139,31 +138,6 @@ def test_reproducible_config_has_separate_m2_and_m3_branches():
     assert "gamma>1 brightens" in config["gamma_convention"]
     assert json.loads(json.dumps(config)) == config
     assert yaml.safe_load(yaml.safe_dump(config)) == config
-
-
-def test_temporal_median_removes_transient_foreground_and_preserves_type():
-    background = np.full((20, 30, 3), 40, dtype=np.uint8)
-    frames = [background.copy() for _ in range(5)]
-    frames[2][5:15, 10:20] = 230
-    result = TemporalMedianBackground(window_size=5)(frames, ["cam-a"] * 5)
-    assert np.array_equal(result, background)
-    assert result.shape == background.shape and result.dtype == background.dtype
-
-
-def test_temporal_sampling_and_recent_window():
-    frames = [np.full((2, 2, 3), value, dtype=np.uint8) for value in (0, 20, 40, 60, 80, 100)]
-    result = temporal_median_background(frames, ["camera-1"] * 6, sampling=2, window_size=2)
-    assert np.all(result == 60)  # median of sampled recent frames with values 40 and 80
-
-
-def test_temporal_rejects_single_image_single_frame_and_mixed_cameras():
-    image = np.zeros((4, 4, 3), dtype=np.uint8)
-    with pytest.raises(ValueError, match="single image"):
-        temporal_median_background(image, ["cam"])
-    with pytest.raises(ValueError, match="at least two"):
-        temporal_median_background([image], ["cam"])
-    with pytest.raises(ValueError, match="mix"):
-        temporal_median_background([image, image], ["cam-a", "cam-b"])
 
 
 def test_contact_sheet_generation_and_cli(tmp_path: Path):

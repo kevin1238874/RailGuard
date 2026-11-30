@@ -7,7 +7,7 @@ Các tệp nguồn chính:
 - [railguard/line_models.py](../railguard/line_models.py): khớp đường thẳng SVD có trọng số (`fit_line`), 2-point RANSAC (`fit_line_ransac`), gom cụm đoạn thẳng (`line_clustering`).
 - [railguard/train_mask.py](../railguard/train_mask.py): bộ tạo mặt nạ thân tàu bằng YOLO11-seg (`YoloSegTrainMaskProvider`).
 - [railguard/geometry.py](../railguard/geometry.py): hình học `Segment`, `HazardZone`, khoảng cách có dấu độc lập góc xoay và cắt đa giác hành lang phối cảnh.
-- [railguard/server.py](../railguard/server.py) & [railguard/preprocessing.py](../railguard/preprocessing.py): luồng gọi từ Web Studio (`/api/auto-zone`) và tiền xử lý M1.
+- [railguard/preprocessing.py](../railguard/preprocessing.py): tiền xử lý M1.
 
 ---
 
@@ -30,7 +30,6 @@ Cạnh cấu trúc nền (ứng viên cho mép sân ga `E`) luôn được tríc
 
 ### 1.2. Các tùy chọn chính
 - **Tiền xử lý M1 (`preprocess`)**: `"raw"`, `"clahe"`, `"gamma"` (gamma LUT = `1.4` trong `_preprocess_m1`).
-  - *Lưu ý luồng Web Studio (`/api/auto-zone`)*: trong `railguard/server.py`, các chế độ thuộc `_M3_GLARE_ONLY_PREPROCS` (`"auto"`, `"highlight_compress"`, `"glare_suppress"`, `"exposure_fusion"`, `"mertens_fusion"`, `"gamma"`, `"clahe"`) được chạy ở ảnh **`raw`** cho riêng M2 để tránh làm méo phân ngưỡng màu vạch sơn; tiền xử lý chống lóa chỉ áp dụng cho nhánh phát hiện người M3.
 - **Quy ước vạch (`stripe_convention`)**:
   - `"safe_side_edge"` (mặc định): dịch `L` ra **mép ngoài về phía sân ga an toàn** (phía đối diện với `E`).
   - `"stripe_center"`: dịch `L` vào **tâm dải vạch sơn**.

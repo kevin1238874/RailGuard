@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RailGuard · Demo</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --ink: #1d2330; --muted: #677086; --line: #e3e6ec;
+    --danger: #d92d3a; --safe: #2b9348; --unknown: #8a8f9c; --accent: #2457d6;
+    --l: #ff9f1c; --e: #1c8cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         color: var(--ink); background: var(--bg); }
+  header { padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line);
+           display: flex; align-items: baseline; gap: 14px; }
+  header h1 { margin: 0; font-size: 18px; }
+  header span { color: var(--muted); }
+  .wrap { display: grid; grid-template-columns: 330px 1fr; gap: 20px; padding: 20px 24px; }
+  aside, main section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  aside { padding: 16px; align-self: start; position: sticky; top: 12px; }
+  h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+       margin: 18px 0 8px; }
+  h2:first-child { margin-top: 0; }
+  .drop { border: 1.5px dashed #c5cad6; border-radius: 8px; padding: 14px; text-align: center;
+          color: var(--muted); cursor: pointer; }
+  .drop.over { border-color: var(--accent); background: #eef3ff; }
+  .samples { display: flex; flex-direction: column; gap: 6px; }
+  .sample { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 8px;
+            padding: 8px 10px; cursor: pointer; font: inherit; color: inherit; }
+  .sample:hover { border-color: #b8c2d8; }
+  .sample.active { border-color: var(--accent); box-shadow: 0 0 0 2px #dbe5ff; }
+  .sample b { display: block; font-size: 13px; }
+  .sample small { color: var(--muted); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: #fff; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .seg button.on { background: var(--ink); color: #fff; }
+  label.chk { display: flex; gap: 8px; align-items: center; margin-top: 10px; cursor: pointer; }
+  .run { width: 100%; margin-top: 16px; padding: 11px; font: 600 15px system-ui, sans-serif;
+         border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
+  .run:disabled { opacity: .5; cursor: wait; }
+  .legend { display: grid; grid-template-columns: 22px 1fr; gap: 5px 8px; align-items: center;
+            font-size: 13px; color: var(--muted); }
+  .sw { height: 4px; border-radius: 2px; }
+  .box { height: 12px; border: 2px solid; border-radius: 2px; }
+  main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  section { padding: 16px; }
+  .verdict { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .badge { font: 700 22px system-ui, sans-serif; padding: 8px 18px; border-radius: 8px; color: #fff; }
+  .badge.DANGER { background: var(--danger); } .badge.SAFE { background: var(--safe); }
+  .badge.UNKNOWN { background: var(--unknown); }
+  .counts { display: flex; gap: 18px; }
+  .counts div { font-size: 13px; color: var(--muted); }
+  .counts b { display: block; font-size: 20px; color: var(--ink); }
+  .gt { margin-left: auto; font-size: 13px; color: var(--muted); text-align: right; }
+  .gt b { color: var(--ink); }
+  .views { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  figure { margin: 0; }
+  figure img { width: 100%; max-height: 78vh; object-fit: contain; background: #111; border-radius: 8px;
+               display: block; }
+  figcaption { margin-top: 8px; font-size: 13px; }
+  figcaption .tag { font-weight: 600; }
+  figcaption .sub { color: var(--muted); }
+  ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+  ol.steps li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr auto; gap: 10px;
+                padding: 9px 0; border-top: 1px solid var(--line); }
+  ol.steps li:first-child { border-top: 0; }
+  ol.steps li::before { content: counter(s); width: 22px; height: 22px; border-radius: 50%;
+                        background: #eef1f6; display: grid; place-items: center; font-size: 12px;
+                        font-weight: 600; }
+  ol.steps .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hl { font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 8px; border-top: 1px solid var(--line); text-align: left; }
+  th { color: var(--muted); font-weight: 500; border-top: 0; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .pill { padding: 1px 8px; border-radius: 10px; color: #fff; font-size: 12px; font-weight: 600; }
+  .pill.DANGER { background: var(--danger); } .pill.SAFE { background: var(--safe); }
+  .pill.UNKNOWN { background: var(--unknown); } .pill.REFL { background: #b3b7c2; }
+  .empty { color: var(--muted); text-align: center; padding: 60px 0; }
+  .err { color: var(--danger); }
+  .hidden { display: none; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
+  @media (max-width: 800px) { .wrap { grid-template-columns: 1fr; } aside { position: static; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>RailGuard</h1>
+  <span>Phát hiện người vượt vạch an toàn sân ga từ một ảnh camera gắn trên tàu</span>
+</header>
+
+<div class="wrap">
+  <aside>
+    <h2>Ảnh đầu vào</h2>
+    <div class="drop" id="drop">Kéo thả ảnh vào đây hoặc <u>chọn tệp</u>
+      <input type="file" id="file" accept="image/*" hidden></div>
+
+    <h2>Ảnh mẫu (RailEye3D)</h2>
+    <div class="samples" id="samples"></div>
+
+    <h2>Phía đường ray trong ảnh</h2>
+    <div class="seg" id="side">
+      <button data-v="left">Trái</button><button data-v="right" class="on">Phải</button>
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin-top:4px">Thông số lắp camera, không phải hiệu chỉnh.</div>
+
+    <h2>So sánh với</h2>
+    <select id="compare" style="width:100%;padding:6px;border:1px solid var(--line);border-radius:8px;font:inherit">
+      <option value="baseline" selected>Cấu hình gốc (YOLO11n + M2 mặc định)</option>
+      <option value="final_v1">Cuối, protocol v1 (M2 chỉnh tay)</option>
+      <option value="">Không so sánh</option>
+    </select>
+
+    <button class="run" id="run" disabled>Phân tích</button>
+
+    <h2>Chú thích</h2>
+    <div class="legend">
+      <div class="sw" style="background:var(--l)"></div><div>L: mép vạch an toàn phía sân ga</div>
+      <div class="sw" style="background:var(--e)"></div><div>E: mép sân ga (biên ảnh nếu chỉ có L)</div>
+      <div class="sw" style="background:var(--e);width:12px"></div><div>E ước lượng tại chân (H)</div>
+      <div class="box" style="border-color:var(--danger)"></div><div>DANGER: chân vượt L</div>
+      <div class="box" style="border-color:var(--safe)"></div><div>SAFE</div>
+      <div class="box" style="border-color:#999;border-style:dashed"></div><div>Bóng phản chiếu đã loại</div>
+    </div>
+  </aside>
+
+  <main>
+    <section id="placeholder" class="empty">Chọn ảnh mẫu hoặc tải ảnh lên, rồi bấm <b>Phân tích</b>.</section>
+    <section id="input-view" class="hidden">
+      <figure><img id="input-img" alt="ảnh đầu vào" style="max-height:50vh"></figure>
+    </section>
+
+    <section id="verdict-box" class="hidden">
+      <div class="verdict">
+        <div class="badge" id="badge"></div>
+        <div class="counts" id="counts"></div>
+        <div class="gt" id="gt"></div>
+      </div>
+    </section>
+
+    <section id="views-box" class="hidden"><div class="views" id="views"></div></section>
+
+    <div class="cols hidden" id="detail">
+      <section>
+        <h2>Các bước (cấu hình cuối)</h2>
+        <ol class="steps" id="steps"></ol>
+      </section>
+      <section>
+        <h2>Từng người (cấu hình cuối)</h2>
+        <table><thead><tr><th>#</th><th>Kết luận</th><th>Độ tin cậy</th><th>Lý do</th></tr></thead>
+          <tbody id="people"></tbody></table>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let imageData = null, sampleInfo = null, side = 'right';
+
+const REASONS = {
+  safe_side_of_safety_line: 'chân ở phía sân ga của L',
+  inside_hazard_zone: 'chân vượt L (giữa L và E)',
+  beyond_platform_edge: 'chân vượt mép sân ga E',
+  outside_observable_zone: 'chân nằm ngoài vùng quan sát được',
+  ambiguous_footpoint_evidence: 'không xác định được vị trí chân',
+};
+const reasonText = r => REASONS[r] || r.replaceAll('_', ' ');
+
+function setSide(v) {
+  side = v;
+  document.querySelectorAll('#side button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+}
+document.querySelectorAll('#side button').forEach(b => b.onclick = () => setSide(b.dataset.v));
+
+function showInput(src) {
+  $('placeholder').classList.add('hidden');
+  $('input-view').classList.remove('hidden');
+  $('input-img').src = src;
+  ['verdict-box', 'views-box', 'detail'].forEach(id => $(id).classList.add('hidden'));
+  $('run').disabled = false;
+}
+
+function loadFile(f) {
+  if (!f || !f.type.startsWith('image/')) return;
+  const r = new FileReader();
+  r.onload = () => {
+    imageData = r.result; sampleInfo = null;
+    document.querySelectorAll('.sample').forEach(s => s.classList.remove('active'));
+    showInput(imageData);
+  };
+  r.readAsDataURL(f);
+}
+const drop = $('drop');
+drop.onclick = () => $('file').click();
+$('file').onchange = e => loadFile(e.target.files[0]);
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); loadFile(e.dataTransfer.files[0]); };
+
+async function loadSamples() {
+  const list = await (await fetch('/api/samples')).json();
+  for (const s of list) {
+    const b = document.createElement('button');
+    b.className = 'sample';
+    const gt = s.gt ? ` · nhãn: ${s.gt.people} người, ${s.gt.violations} vi phạm` : '';
+    b.innerHTML = `<b>${s.note}</b><small>${s.sequence.startsWith('red-04') ? 'Fels (test)' : 'Stockerau (val)'}, frame ${s.frame}${gt}</small>`;
+    b.onclick = async () => {
+      document.querySelectorAll('.sample').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      const blob = await (await fetch('/samples/' + s.name)).blob();
+      imageData = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+      sampleInfo = s; setSide(s.track_side); showInput(imageData);
+    };
+    $('samples').appendChild(b);
+  }
+}
+
+function stepsFor(r) {
+  const fb = r.zone_source === 'l_only_fallback';
+  const t = r.timings_ms;
+  const refl = r.reflections.length;
+  const kept = r.detections - refl;
+  const lines = [
+    [`Phát hiện người (YOLO11m, conf 0.50, imgsz 1280): <span class="hl">${r.detections}</span> box`, t.detect],
+    [r.zone_source === 'm2'
+      ? `Dò vạch M2 (${r.config_label.includes('M2 ') ? 'tham số chọn trên danger_zone' : 'tham số chỉnh tay'}, che box người P): <span class="hl">tìm được L và E</span>`
+      : fb ? `Dò vạch M2: bỏ cuộc (${r.m2_status}) → <span class="hl">F: chỉ dò L</span>, E = biên ảnh phía đường ray`
+           : `Dò vạch: <span class="hl">không tìm được L</span> → không phán quyết được (UNKNOWN)`, t.zone],
+    [fb ? `Lọc phản chiếu bằng H (E ≈ L + 0.507 × chiều cao): loại <span class="hl">${refl}</span>, còn ${kept}`
+        : `Lọc phản chiếu bằng R (chân vượt E > 0.5 × bề rộng): loại <span class="hl">${refl}</span>, còn ${kept}`, null],
+    [`Phán quyết theo vị trí chân: <span class="hl">${r.frame.danger} DANGER, ${r.frame.safe} SAFE, ${r.frame.unknown} UNKNOWN</span>`, t.decide],
+  ];
+  return lines.map(([txt, ms]) => `<li><div>${txt}</div><div class="t">${ms == null ? '' : ms + ' ms'}</div></li>`).join('');
+}
+
+function render(data) {
+  const fin = data.results[0];
+  $('input-view').classList.add('hidden');
+  ['verdict-box', 'views-box', 'detail'].forEach(id => $(id).classList.remove('hidden'));
+  const st = fin.frame.status;
+  $('badge').className = 'badge ' + st;
+  $('badge').textContent = {DANGER: 'CẢNH BÁO', SAFE: 'AN TOÀN', UNKNOWN: 'KHÔNG XÁC ĐỊNH'}[st] || st;
+  $('counts').innerHTML = `<div><b>${fin.frame.danger}</b>vượt vạch</div><div><b>${fin.frame.safe}</b>an toàn</div>`
+    + `<div><b>${fin.reflections.length}</b>bóng phản chiếu</div>`
+    + `<div><b>${Object.values(fin.timings_ms).reduce((a, b) => a + b, 0)}</b>ms (CPU)</div>`;
+  $('gt').innerHTML = sampleInfo && sampleInfo.gt
+    ? `Nhãn RailEye3D<br><b>${sampleInfo.gt.violations}</b> người vi phạm / <b>${sampleInfo.gt.people}</b> người` : '';
+  $('views').innerHTML = data.results.map((r, i) => `
+    <figure><img src="${r.overlay}" alt="${r.config_label}">
+      <figcaption><span class="tag">${{final: 'Cấu hình cuối (v2)', final_v1: 'Cuối, protocol v1', baseline: 'Cấu hình gốc'}[r.config] || r.config}</span>
+        <span class="sub">· ${r.config_label} · ${r.frame.danger} DANGER, ${r.frame.safe} SAFE${r.zone_source === 'none' ? ', không có vùng' : ''}</span>
+      </figcaption></figure>`).join('');
+  $('steps').innerHTML = stepsFor(fin);
+  const rows = fin.people.map((p, i) => `<tr><td class="num">${i + 1}</td><td><span class="pill ${p.status}">${p.status}</span></td>
+      <td class="num">${p.confidence.toFixed(2)}</td><td>${reasonText(p.reason)}</td></tr>`);
+  rows.push(...fin.reflections.map(p => `<tr><td></td><td><span class="pill REFL">PHẢN CHIẾU</span></td>
+      <td class="num">${p.confidence.toFixed(2)}</td><td>đã loại trước khi phán quyết</td></tr>`));
+  $('people').innerHTML = rows.join('') || '<tr><td colspan="4" style="color:var(--muted)">Không phát hiện người</td></tr>';
+}
+
+$('run').onclick = async () => {
+  if (!imageData) return;
+  const btn = $('run');
+  btn.disabled = true; btn.textContent = 'Đang phân tích…';
+  try {
+    const other = $('compare').value;
+    const configs = other ? ['final', other] : ['final'];
+    const resp = await fetch('/api/analyze', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({image: imageData, track_side: side, configs})});
+    const data = await resp.json();
+    if (data.error) throw new Error(data.error);
+    render(data);
+  } catch (e) {
+    $('placeholder').classList.remove('hidden');
+    $('placeholder').innerHTML = `<span class="err">Lỗi: ${e.message}</span>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Phân tích';
+  }
+};
+
+loadSamples().then(async () => {
+  // ?sample=N opens the N-th sample (1-based) and runs it, handy for presenting
+  const n = parseInt(new URLSearchParams(location.search).get('sample'));
+  const btn = document.querySelectorAll('.sample')[n - 1];
+  if (btn) { await btn.onclick(); $('run').click(); }
+});
+</script>
+</body>
+</html>

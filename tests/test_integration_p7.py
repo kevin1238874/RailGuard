@@ -8,13 +8,10 @@ import cv2
 import numpy as np
 
 from railguard.boundaries import estimate_zone
-from railguard.config import get_zone
 from railguard.detection import Person
 from railguard.experiments import run_experiment
 from railguard.pipeline import aggregate_frame, analyze
 from railguard.preprocessing import apply_pipeline
-from railguard.temporal import temporal_median_background
-from railguard.zone_editor import config_from_points, points_from_zone
 
 
 def _make_stationary_sequence(tmp_path: Path) -> tuple[list[np.ndarray], list[Person]]:
@@ -40,14 +37,10 @@ def _make_stationary_sequence(tmp_path: Path) -> tuple[list[np.ndarray], list[Pe
 
 def test_full_offline_pipeline_and_e1_to_e5_bundle(tmp_path: Path):
     frames, mock_people = _make_stationary_sequence(tmp_path)
-    bg = temporal_median_background(frames, ["cam_a"] * len(frames))
-    pre_m2 = apply_pipeline(bg, ["clahe"])
+    pre_m2 = apply_pipeline(frames[0], ["clahe"])   # first frame has no person
     suggestion = estimate_zone(pre_m2, method="hybrid_region_evidence", color="white")
     assert suggestion.zone is not None
-
-    pts = points_from_zone(suggestion.zone, 240, 180)
-    cfg = config_from_points(pts, 240, 180)
-    zone = get_zone(cfg, 240, 180)
+    zone = suggestion.zone
 
     results, zone_used, cal_status = analyze(frames[-1], mock_people, zone, foot_method="pose")
     frame = aggregate_frame(results, observation_status="detections_complete",

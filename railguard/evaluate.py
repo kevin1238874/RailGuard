@@ -6,10 +6,13 @@ End-to-end YOLO and Pose include box matching + unknown / missed positives.
 from __future__ import annotations
 import json
 from pathlib import Path
+from typing import Callable
 import cv2
+import numpy as np
 import pandas as pd
 from .config import get_zone, load_config
 from .detection import Person, YOLODetector
+from .geometry import HazardZone
 from .metrics import binary_metrics, greedily_match
 from .pipeline import aggregate_frame, analyze, draw
 from .raileye import PERSON_LABELS
@@ -37,7 +40,19 @@ def evaluate_manifest(manifest: str | Path, output_dir: str | Path, config_dir: 
                       pose_fallback: str = "bbox", confidence: float = 0.25,
                       iou_threshold: float = 0.5, sample_visualizations: int = 12,
                       imgsz: int = 640, nms_iou: float = 0.7,
-                      device: str | int | None = None) -> dict:
+                      device: str | int | None = None, *,
+                      zone_provider: Callable[[str, int, np.ndarray], tuple[HazardZone | None, str]] | None = None,
+                      observe: Callable[[str, int, np.ndarray], list[Person]] | None = None,
+                      frames: set[tuple[str, int]] | None = None,
+                      detection_filter: Callable[[list[Person], HazardZone | None], list[Person]] | None = None) -> dict:
+    """Score SAFE/DANGER decisions against ``beyond_safety_line``.
+
+    Optional hooks (used by the factorial study in :mod:`railguard.factor_eval`):
+    ``zone_provider(sequence, frame, image) -> (zone, status)`` replaces the YAML/auto zone;
+    ``observe(sequence, frame, image) -> people`` replaces the detector (e.g. cached YOLO);
+    ``frames`` restricts scoring to these ``(sequence, frame)`` pairs;
+    ``detection_filter(people, zone) -> people`` post-filters detector output (never GT boxes).
+    """
     df = pd.read_csv(manifest, dtype={"object_id": str})
     if "object_present" not in df.columns:
         raise ValueError("Missing 'object_present' column; recreate the manifest with prepare")
@@ -45,13 +60,16 @@ def evaluate_manifest(manifest: str | Path, output_dir: str | Path, config_dir: 
         raise ValueError("Run split first; evaluation requires an explicit held-out split")
     assert_no_shared_sequences(df)
     df = evaluation_subset(df, split)
+    if frames is not None:
+        keep = [(s, int(f)) in frames for s, f in zip(df["sequence"], df["frame"])]
+        df = df[keep]
     if df.empty:
         raise ValueError(f"No evaluation rows in split={split!r} after excluding calibration-only frames")
     if detector not in {"gt", "yolo", "pose"}:
         raise ValueError("Detector must be gt, yolo or pose")
     if not 0 < iou_threshold <= 1:
         raise ValueError("IoU threshold must lie in (0,1]")
-    model = None if detector == "gt" else YOLODetector(
+    model = None if detector == "gt" or observe is not None else YOLODetector(
         "pose" if detector == "pose" else "bbox", weights, confidence, device,
         imgsz=imgsz, iou=nms_iou)
     output = Path(output_dir)
@@ -69,18 +87,31 @@ def evaluate_manifest(manifest: str | Path, output_dir: str | Path, config_dir: 
         if image is None:
             raise FileNotFoundError(f"Cannot read image: {image_file}")
         height, width = image.shape[:2]
-        config_file = Path(config_dir) / f"{sequence}.yaml"
-        config = load_config(config_file) if config_file.exists() else {}
-        if "zone" not in config and not auto_boundary:
-            raise FileNotFoundError(f"No per-sequence zone calibration: {config_file}; "
-                                    "run calibrate or pass --auto-boundary (experimental)")
-        zone = get_zone(config, width, height)
+        if zone_provider is not None:
+            config = {}
+            zone, provided_status = zone_provider(sequence, int(frame), image)
+        else:
+            config_file = Path(config_dir) / f"{sequence}.yaml"
+            config = load_config(config_file) if config_file.exists() else {}
+            if "zone" not in config and not auto_boundary:
+                raise FileNotFoundError(f"No per-sequence zone calibration: {config_file}; "
+                                        "run calibrate or pass --auto-boundary (experimental)")
+            zone = get_zone(config, width, height)
         gt, labels, occlusion = _gt_instances(rows)
-        observed = gt if detector == "gt" else model.predict(image)
+        if detector == "gt":
+            observed = gt
+        elif observe is not None:
+            observed = observe(sequence, int(frame), image)
+        else:
+            observed = model.predict(image)
+        if detection_filter is not None and detector != "gt":
+            observed = detection_filter(observed, zone)
         decisions, zone, status = analyze(
             image, observed, zone, foot_method="pose" if detector == "pose" else "bbox",
-            auto_boundary=auto_boundary, boundary_method=boundary_method,
+            auto_boundary=auto_boundary and zone_provider is None, boundary_method=boundary_method,
             paint_color=config.get("paint_color", "both"), pose_fallback=pose_fallback)
+        if zone_provider is not None and status != "invalid_calibration":
+            status = provided_status
         observation_status = ("confirmed_no_people" if detector == "gt" and not observed
                               else "no_detections" if not observed else "detections_complete")
         frame_decision = aggregate_frame(

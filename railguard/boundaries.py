@@ -123,18 +123,39 @@ def _dark_inset_mask(image: np.ndarray) -> np.ndarray:
     return ((valley >= 8.0) & (chroma <= 34.0)).astype(np.uint8) * 255
 
 
+# Numeric M2 thresholds selected on the danger_zone train/val split (docs/RESULTS.md).
+# Defaults are the hand-set values the method was developed with; scales multiply them.
+M2_PARAM_DEFAULTS = {"canny_scale": 1.0, "hough_votes_div": 16, "hough_minlen_frac": 0.10}
+_M2_PARAMS = dict(M2_PARAM_DEFAULTS)
+
+
+def set_m2_params(**params) -> dict:
+    """Set the numeric M2 thresholds (process-wide); returns the previous values."""
+    unknown = set(params) - set(M2_PARAM_DEFAULTS)
+    if unknown:
+        raise ValueError(f"unknown M2 parameters: {sorted(unknown)}")
+    previous = dict(_M2_PARAMS)
+    _M2_PARAMS.update(params)
+    return previous
+
+
+def get_m2_params() -> dict:
+    return dict(_M2_PARAMS)
+
+
 def _candidate_segments(image: np.ndarray, mode: str, color: str, clahe: bool,
                         color_space: str = "hsv",
                         custom_mask: np.ndarray | None = None,
                         exclude_mask: np.ndarray | None = None) -> list[Segment]:
     h, w = image.shape[:2]
+    k = float(_M2_PARAMS["canny_scale"])
     if mode == "color":
-        edges = cv2.Canny(paint_mask(image, color, clahe, color_space), 35, 110)
+        edges = cv2.Canny(paint_mask(image, color, clahe, color_space), 35 * k, 110 * k)
     elif mode == "mask" and custom_mask is not None:
-        edges = cv2.Canny(custom_mask, 35, 110)
+        edges = cv2.Canny(custom_mask, 35 * k, 110 * k)
     elif mode == "canny":
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 65, 145)
+        edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 65 * k, 145 * k)
     else:
         raise ValueError("Unknown line extractor")
     if exclude_mask is not None and np.any(exclude_mask):
@@ -145,8 +166,8 @@ def _candidate_segments(image: np.ndarray, mode: str, color: str, clahe: bool,
         edges[interior_exclude] = 0
     raw = cv2.HoughLinesP(
         edges, rho=1, theta=np.pi / 180,
-        threshold=max(16, min(h, w) // 16),
-        minLineLength=max(20, round(min(h, w) * .10)),
+        threshold=max(16, min(h, w) // int(_M2_PARAMS["hough_votes_div"])),
+        minLineLength=max(20, round(min(h, w) * float(_M2_PARAMS["hough_minlen_frac"]))),
         maxLineGap=max(10, round(min(h, w) * .06)),
     )
     if raw is None:
@@ -840,6 +861,11 @@ def _two_sided_region_evidence(gray: np.ndarray, safety: Segment,
     }
 
 
+# safe_side_edge: platform-side edge of the painted stripe (RailEye3D "beyond safety line");
+# track_side_edge: track-side edge (the danger_zone polygons stop there); stripe_center: centreline.
+STRIPE_CONVENTIONS = frozenset({"safe_side_edge", "stripe_center", "track_side_edge"})
+
+
 def _painted_stroke_convention(mask: np.ndarray, line: Segment, edge: Segment,
                                convention: str) -> tuple[Segment, dict[str, Any]]:
     """Move the detected *edge* of a bright paint stripe to its centerline.
@@ -855,8 +881,8 @@ def _painted_stroke_convention(mask: np.ndarray, line: Segment, edge: Segment,
     normal = np.array([-direction[1], direction[0]])
     reach = max(18, int(min(h, w) * .075))
     offsets = np.arange(-reach, reach+1, dtype=float)
-    if convention not in {"safe_side_edge", "stripe_center"}:
-        raise ValueError("stripe_convention must be 'safe_side_edge' or 'stripe_center'")
+    if convention not in STRIPE_CONVENTIONS:
+        raise ValueError(f"stripe_convention must be one of {sorted(STRIPE_CONVENTIONS)}")
     low_offsets, high_offsets = [], []
     for t in np.linspace(.10, .90, 35):
         p = np.asarray(line.a)*(1-t)+np.asarray(line.b)*t
@@ -890,7 +916,12 @@ def _painted_stroke_convention(mask: np.ndarray, line: Segment, edge: Segment,
     line_mid = (np.asarray(line.a) + np.asarray(line.b)) * .5 + normal * center
     edge_mid = (np.asarray(edge.a) + np.asarray(edge.b)) * .5
     edge_sign = float(np.dot(edge_mid - line_mid, normal))
-    delta = low if (convention != "stripe_center" and edge_sign >= 0) else (high if convention != "stripe_center" else center)
+    if convention == "stripe_center":
+        delta = center
+    else:
+        # low/high are the stripe edges along +normal; E lies on the +normal side iff edge_sign >= 0
+        safe_side, track_side = (low, high) if edge_sign >= 0 else (high, low)
+        delta = safe_side if convention == "safe_side_edge" else track_side
 
     # Parallel shift along line normal, re-extended cleanly to the viewport bounds.
     p_ref = (np.asarray(line.a, float) + np.asarray(line.b, float)) * 0.5 + normal * delta
@@ -975,7 +1006,9 @@ def _edge_anchored_stripe_candidate(
         nearest = valid_runs[0]
         lo_o = float(offsets[nearest[0]])
         hi_o = float(offsets[nearest[-1]])
-        target_o = hi_o if convention != "stripe_center" else 0.5 * (lo_o + hi_o)
+        # offsets run from E toward the platform: lo_o is the track-side edge, hi_o the platform side
+        target_o = (0.5 * (lo_o + hi_o) if convention == "stripe_center"
+                    else lo_o if convention == "track_side_edge" else hi_o)
         pt = pe + to_platform * target_o
         if 0.12 * h <= pt[1] <= 0.96 * h:
             station_runs.append((pt, float(hi_o - lo_o + 1.0), float(pe[1])))
@@ -1105,8 +1138,11 @@ def _painted_stroke_candidates(mask: np.ndarray, line: Segment, edge: Segment,
         run_w = float(len(closest) - 1)
         lo_o = float(offsets[closest[0]])
         hi_o = float(offsets[closest[-1]])
-        off = (lo_o if (convention != "stripe_center" and edge_sign >= 0)
-               else (hi_o if convention != "stripe_center" else 0.5 * (lo_o + hi_o)))
+        if convention == "stripe_center":
+            off = 0.5 * (lo_o + hi_o)
+        else:
+            safe_o, track_o = (lo_o, hi_o) if edge_sign >= 0 else (hi_o, lo_o)
+            off = safe_o if convention == "safe_side_edge" else track_o
         pt = p + normal * off
         persp_t = float(np.clip((pt[1] - 0.60 * h) / max(0.25 * h, 1.0), 0.0, 1.0))
         local_max_span = max_fg_span + persp_t * (near_fg_span - max_fg_span)
@@ -2489,6 +2525,7 @@ def estimate_zone(image: np.ndarray, method: str = "color_hough", color: str = "
                   train_suppression: str = "structural",
                   exclusion_mask: np.ndarray | None = None,
                   exclusion_metadata: Mapping[str, Any] | None = None,
+                  person_mask: np.ndarray | None = None,
                   _dark_inset_pass: bool = False,
                   _precomputed: Mapping[str, Any] | None = None) -> LineResult:
     """Rank review-only L/E proposals across the Phase-P2 method matrix.
@@ -2503,8 +2540,8 @@ def estimate_zone(image: np.ndarray, method: str = "color_hough", color: str = "
         raise ValueError(f"Unknown method: {requested_method}")
     if preprocess not in M1_METHODS:
         raise ValueError(f"Unknown M1 preprocessing method: {preprocess}")
-    if stripe_convention not in {"safe_side_edge", "stripe_center"}:
-        raise ValueError("stripe_convention must be 'safe_side_edge' or 'stripe_center'")
+    if stripe_convention not in STRIPE_CONVENTIONS:
+        raise ValueError(f"stripe_convention must be one of {sorted(STRIPE_CONVENTIONS)}")
     suppression_modes = {"off", "structural", "yolo_seg", "hybrid_yolo_seg"}
     if train_suppression not in suppression_modes:
         raise ValueError(f"train_suppression must be one of {sorted(suppression_modes)}")
@@ -2516,6 +2553,8 @@ def estimate_zone(image: np.ndarray, method: str = "color_hough", color: str = "
             raise ValueError("exclusion_mask must have the same height and width as image")
         if exclusion_mask.dtype not in (np.bool_, np.uint8):
             raise ValueError("exclusion_mask must be boolean or uint8")
+    if person_mask is not None and (person_mask.ndim != 2 or person_mask.shape != (orig_h, orig_w)):
+        raise ValueError("person_mask must have the same height and width as image")
     base_diagnostics: dict[str, Any] = {
         "method": method, "requested_method": requested_method,
         "preprocess": preprocess, "stripe_convention": stripe_convention,
@@ -2603,19 +2642,28 @@ def estimate_zone(image: np.ndarray, method: str = "color_hough", color: str = "
             ransac_max_trials=ransac_max_trials,
             ransac_residual_threshold=ransac_residual_threshold,
             ransac_min_inlier_ratio=ransac_min_inlier_ratio,
-            train_suppression=train_suppression, _dark_inset_pass=True, _precomputed=pre,
+            train_suppression=train_suppression, person_mask=person_mask,
+            _dark_inset_pass=True, _precomputed=pre,
         )
         if fb.zone is not None:
             fb.diagnostics["fallback_pass"] = "dark_inset"
             return fb
         return None
     train_exclude = train_context["core"] if train_context.get("valid") else None
+    # Person boxes only remove edge pixels before Hough; unlike the train prior they never
+    # change pair scoring (a person is an occluder, not a structure to avoid).
+    segment_exclude = train_exclude
+    if person_mask is not None and np.any(person_mask):
+        work_person = (cv2.resize((person_mask > 0).astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST)
+                       if (w, h) != (orig_w, orig_h) else (person_mask > 0).astype(np.uint8))
+        segment_exclude = (work_person if train_exclude is None
+                           else np.maximum(np.asarray(train_exclude, np.uint8), work_person))
     if method == "hybrid_region_evidence":
         paint_hsv = (
-            _candidate_segments(work, "mask", color, False, custom_mask=dark_mask, exclude_mask=train_exclude)
-            if dark_mask is not None else _candidate_segments(work, "color", color, False, "hsv", exclude_mask=train_exclude)
+            _candidate_segments(work, "mask", color, False, custom_mask=dark_mask, exclude_mask=segment_exclude)
+            if dark_mask is not None else _candidate_segments(work, "color", color, False, "hsv", exclude_mask=segment_exclude)
         )
-        paint_lab = [] if dark_mask is not None else _candidate_segments(work, "color", color, False, "lab", exclude_mask=train_exclude)
+        paint_lab = [] if dark_mask is not None else _candidate_segments(work, "color", color, False, "lab", exclude_mask=segment_exclude)
         paint = paint_hsv + paint_lab
         fit_method = "ransac"
         color_space = "hybrid_hsv_lab"
@@ -2628,7 +2676,7 @@ def estimate_zone(image: np.ndarray, method: str = "color_hough", color: str = "
         edges = (
             _precomputed["edges"]
             if (_precomputed is not None and "edges" in _precomputed)
-            else _candidate_segments(work, "canny", color, False, "hsv", exclude_mask=train_exclude)
+            else _candidate_segments(work, "canny", color, False, "hsv", exclude_mask=segment_exclude)
         )
         edge_lines = (_model_segments(
             edges, w, h, fit_method, distance_px=distance_px,
@@ -2638,8 +2686,8 @@ def estimate_zone(image: np.ndarray, method: str = "color_hough", color: str = "
             + _model_segments(edges, w, h, "hough", distance_px=distance_px, max_lines=hough_cap))
     else:
         paint = (
-            _candidate_segments(work, "mask", color, False, custom_mask=dark_mask, exclude_mask=train_exclude)
-            if dark_mask is not None else _candidate_segments(work, "color", color, False, color_space, exclude_mask=train_exclude)
+            _candidate_segments(work, "mask", color, False, custom_mask=dark_mask, exclude_mask=segment_exclude)
+            if dark_mask is not None else _candidate_segments(work, "color", color, False, color_space, exclude_mask=segment_exclude)
         )
         fit_method = ("ransac" if method.endswith("_ransac")
                       else "cluster" if method.endswith("_cluster") else "hough")
@@ -2647,7 +2695,7 @@ def estimate_zone(image: np.ndarray, method: str = "color_hough", color: str = "
         edges = (
             _precomputed["edges"]
             if (_precomputed is not None and "edges" in _precomputed)
-            else _candidate_segments(work, "canny", color, False, "hsv", exclude_mask=train_exclude)
+            else _candidate_segments(work, "canny", color, False, "hsv", exclude_mask=segment_exclude)
         )
         colored_lines = _model_segments(
             paint, w, h, fit_method, distance_px=distance_px,

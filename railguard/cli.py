@@ -561,9 +561,106 @@ def _parse(argv=None):
     p.add_argument("--configs", default="configs",
                    help="Frozen camera YAML directory hashed for E5")
 
-    p = sub.add_parser("studio", help="Launch RailGuard Studio HTML5/Canvas web UI")
-    p.add_argument("--port", type=int, default=8502, help="Server port (default: 8502)")
-    p.add_argument("--host", default="127.0.0.1", help="Host address (default: 127.0.0.1)")
+    p = sub.add_parser("label-lines",
+                       help="Web tool to hand-label ground-truth L/E lines per keyframe")
+    p.add_argument("--images", default="data",
+                   help="Directory containing <sequence>/<frame>.png (default: data)")
+    p.add_argument("--labels", default="labels/lines",
+                   help="Output directory for <sequence>.json (default: labels/lines)")
+    p.add_argument("--manifest", default="data/processed/manifest.csv",
+                   help="Mark the frames that carry person annotations (only the sequence "
+                        "and frame columns are read). Default: data/processed/manifest.csv")
+    p.add_argument("--port", type=int, default=8503)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--no-browser", action="store_true", help="Do not open a browser tab")
+
+    p = sub.add_parser("eval-lines",
+                       help="Score M2 line estimates against hand-labelled L/E")
+    p.add_argument("--manifest", default="data/processed/splits.csv")
+    p.add_argument("--labels", default="labels/lines")
+    p.add_argument("--split", nargs="+", default=["val", "test"])
+    p.add_argument("--method", nargs="+", default=["hybrid_region_evidence"],
+                   help="M2 methods, or 'all'")
+    p.add_argument("--preprocess", nargs="+", default=["raw"])
+    p.add_argument("--stripe-convention", nargs="+", default=["safe_side_edge"],
+                   choices=["safe_side_edge", "stripe_center"])
+    p.add_argument("--include-unchecked", action="store_true",
+                   help="Also score frames whose interpolated GT was not reviewed")
+    p.add_argument("--jobs", type=int, default=1, help="Parallel worker processes")
+    p.add_argument("--render", type=int, default=0,
+                   help="Draw the N worst frames per configuration")
+    p.add_argument("--out", default="outputs/line_eval")
+
+    p = sub.add_parser("eval-factorial",
+                       help="2x2 study: {GT boxes, YOLO} x {hand-labelled, auto} lines")
+    p.add_argument("--manifest", default="data/processed/splits.csv")
+    p.add_argument("--labels", default="labels/lines")
+    p.add_argument("--split", nargs="+", default=["val", "test"])
+    p.add_argument("--safety-line", choices=["L_safe", "L_track"], default="L_safe")
+    p.add_argument("--include-unchecked", action="store_true")
+    p.add_argument("--weights", default="yolo11n.pt")
+    p.add_argument("--conf", type=float, default=0.50, help="Default: value selected on val")
+    p.add_argument("--imgsz", type=int, default=1280, help="Default: value selected on val")
+    p.add_argument("--iou", type=float, default=0.7, help="NMS IoU")
+    p.add_argument("--boundary-method", default="hybrid_region_evidence")
+    p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--device")
+    p.add_argument("--out", default="outputs/factorial")
+
+    p = sub.add_parser("ablation",
+                       help="Single-image add-ons (detector size, reflection filter, L-only "
+                            "fallback, person masking) with selection on val")
+    p.add_argument("--manifest", default="data/processed/splits.csv")
+    p.add_argument("--labels", default="labels/lines")
+    p.add_argument("--split", nargs="+", default=["val", "test"])
+    p.add_argument("--detectors", nargs="+", default=["yolo11n.pt", "yolo11s.pt", "yolo11m.pt"],
+                   help="Smallest first: ties in val F1 go to the earlier entry")
+    p.add_argument("--method", default="hsv_canny_hough")
+    p.add_argument("--conf", type=float, default=0.50)
+    p.add_argument("--imgsz", type=int, default=1280)
+    p.add_argument("--margin", type=float, default=0.5,
+                   help="Reflection filter margin beyond E, in box widths (fixed a priori)")
+    p.add_argument("--m2-params", default="{}",
+                   help='JSON M2 thresholds, e.g. {"canny_scale": 0.7} (protocol v2 G1 choice)')
+    p.add_argument("--kappa", type=float, default=0.507,
+                   help="H: L->E distance per unit box height (median over val hand labels)")
+    p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--device")
+    p.add_argument("--out", default="outputs/ablation")
+
+    p = sub.add_parser("m2-select", help="Protocol v2 G1: select M2 on danger_zone train/val + Stockerau")
+    p.add_argument("--out", default="outputs/real_eval/m2_select")
+    p.add_argument("--jobs", type=int, default=12)
+
+    p = sub.add_parser("seg-m2", help="Protocol v2 G5: learned M2 (YOLO11n-seg on danger_zone)")
+    p.add_argument("step", choices=["export", "train", "eval"])
+    p.add_argument("--weights", default="outputs/real_eval/seg_m2/train/weights/best.pt")
+    p.add_argument("--device", default="0")
+
+    p = sub.add_parser("g2", help="Protocol v2 G2: pick the pipeline M2 on Stockerau, rerun the ablation (val only)")
+    p.add_argument("--jobs", type=int, default=12)
+
+    p = sub.add_parser("g3", help="Protocol v2 G3: one evaluation on the test station with the frozen config")
+    p.add_argument("--jobs", type=int, default=12)
+
+    p = sub.add_parser("g4", help="Protocol v2 G4: failure analysis on the test station (no method change)")
+    p.add_argument("--jobs", type=int, default=12)
+
+    p = sub.add_parser("g5-swap", help="Protocol v2 G5: swapped direction (val Fels, test Stockerau)")
+    p.add_argument("--jobs", type=int, default=12)
+
+    p = sub.add_parser("demo", help="Web demo of the final single-image configuration")
+    p.add_argument("--port", type=int, default=8502)
+    p.add_argument("--device")
+    p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--check", action="store_true",
+                   help="Rerun the demo pipeline on all val/test frames and compare with the ablation")
+
+    p = sub.add_parser("line-agreement",
+                       help="Distance between two L/E labelling passes (GT noise floor)")
+    p.add_argument("--a", default="labels/lines", help="First pass (reference)")
+    p.add_argument("--b", default="labels/lines_pass2", help="Second pass")
+    p.add_argument("--out", default="outputs/line_agreement")
     return parser.parse_args(argv)
 
 
@@ -670,9 +767,71 @@ def main(argv=None):
                 for name, item in result.items()
             }
         print(json.dumps(printable, indent=2))
-    elif args.command == "studio":
-        from .server import run_studio_server
-        run_studio_server(port=args.port, host=args.host)
+    elif args.command == "label-lines":
+        from .line_labeler import run_line_labeler
+        run_line_labeler(args.images, args.labels, port=args.port, host=args.host,
+                         open_browser=not args.no_browser, manifest=args.manifest)
+    elif args.command == "eval-lines":
+        from .boundaries import M2_METHODS as _methods
+        from .line_eval import evaluate_lines
+        methods = list(_methods) if args.method == ["all"] else args.method
+        result = evaluate_lines(
+            args.manifest, args.labels, args.out, splits=args.split, methods=methods,
+            preprocesses=args.preprocess, conventions=args.stripe_convention,
+            include_unchecked=args.include_unchecked, jobs=args.jobs, render=args.render)
+        print((Path(args.out) / "summary.md").read_text(encoding="utf-8"))
+        print(f"frames scored: {result['frames_scored']}; skipped: {result['skipped']}")
+        print(f"Saved {args.out}/frames.csv, summary.csv, summary.json, summary.md")
+    elif args.command == "eval-factorial":
+        from .factor_eval import run_factorial
+        run_factorial(args.manifest, args.labels, args.out, splits=args.split,
+                      safety_line=args.safety_line, include_unchecked=args.include_unchecked,
+                      weights=args.weights, confidence=args.conf, imgsz=args.imgsz,
+                      nms_iou=args.iou, boundary_method=args.boundary_method, jobs=args.jobs,
+                      device=args.device)
+        # The table is Vietnamese; a cp1252 console cannot print it, so point to the file.
+        print(f"Saved {Path(args.out) / 'factorial.md'} and factorial.json")
+    elif args.command == "ablation":
+        from .ablation import run_ablation
+        report = run_ablation(args.manifest, args.labels, args.out, splits=args.split,
+                              detectors=args.detectors, method=args.method, conf=args.conf,
+                              imgsz=args.imgsz, margin_frac=args.margin, kappa=args.kappa,
+                              jobs=args.jobs, m2_params=json.loads(args.m2_params) or None,
+                              device=args.device)
+        print(f"final (selected on val): {report['selection']['final']}")
+        print(f"Saved {Path(args.out) / 'ablation.md'}, ablation.csv, selection.json")
+    elif args.command == "m2-select":
+        from .m2_select import run
+        report = run(args.out, jobs=args.jobs)
+        print(json.dumps(report["chosen"], indent=2))
+    elif args.command == "seg-m2":
+        from . import seg_m2
+        if args.step == "export":
+            print(seg_m2.export())
+        elif args.step == "train":
+            seg_m2.train(device=args.device)
+        else:
+            seg_m2.evaluate(args.weights, device=args.device)
+    elif args.command == "g2":
+        from .g2 import run
+        print(json.dumps(run(jobs=args.jobs)["chosen_m2"], indent=2))
+    elif args.command == "g3":
+        from .g3 import run
+        run(jobs=args.jobs)
+    elif args.command == "g4":
+        from .g4 import run
+        run(jobs=args.jobs)
+    elif args.command == "g5-swap":
+        from .g5 import run
+        run(jobs=args.jobs)
+    elif args.command == "demo":
+        from . import demo_app
+        if args.check:
+            raise SystemExit(demo_app.check(device=args.device))
+        demo_app.serve(args.port, device=args.device, open_browser=not args.no_browser)
+    elif args.command == "line-agreement":
+        from .line_eval import label_agreement
+        print(json.dumps(label_agreement(args.a, args.b, args.out), indent=2))
 
 
 if __name__ == "__main__":

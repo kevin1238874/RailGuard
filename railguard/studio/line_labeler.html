@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RailGuard · Gán nhãn L/E</title>
+<style>
+  :root { --bg:#14161b; --panel:#1d2027; --line:#2c313b; --text:#e6e8ec; --muted:#9aa1ad;
+          --accent:#4c8dff; --warn:#f5b301; --err:#ff5a5a; --ok:#3ccf7e; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 13px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg);
+         color: var(--text); display: grid; grid-template-columns: 310px 1fr;
+         grid-template-rows: auto auto 1fr; overflow: hidden; }
+  #timeline { grid-column: 1 / 3; height: 30px; background: #181a20; border-bottom: 1px solid var(--line); position: relative; }
+  #timeline canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+  #toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px 14px;
+           border-radius: 6px; background: #2a3140; border: 1px solid var(--line); opacity: 0;
+           transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  .badge.todo { background: #3a1f1f; border-color: #7a3434; color: #ffb3b3; }
+  .badge.done { background: #1f3b22; border-color: #2f6b36; color: #9be7a8; }
+  .badge.none { color: var(--muted); }
+  .evalonly.hidden { display: none !important; }
+  header { grid-column: 1 / 3; display: flex; gap: 6px; align-items: center; padding: 6px 10px;
+           background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 10px; }
+  main { position: relative; overflow: hidden; background: #0c0d10; }
+  canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  button, select, input, textarea { font: inherit; color: var(--text); background: #262a33;
+         border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger:hover { border-color: var(--err); color: var(--err); }
+  input[type=range] { flex: 1; min-width: 160px; padding: 0; }
+  input[type=number] { width: 80px; }
+  h3 { margin: 14px 0 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  h3:first-child { margin-top: 0; }
+  .row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .row > * { flex: none; } .grow { flex: 1 !important; min-width: 0; }
+  .lineopt { display: grid; grid-template-columns: 14px 1fr auto; gap: 2px 8px; align-items: center;
+             padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 5px; cursor: pointer; }
+  .lineopt.active { border-color: var(--text); background: #262a33; }
+  .sw { width: 14px; height: 14px; border-radius: 3px; }
+  .lineopt .desc { grid-column: 2 / 4; color: var(--muted); font-size: 12px; }
+  .lineopt .tools { grid-column: 2 / 4; display: flex; gap: 10px; align-items: center; font-size: 12px; }
+  .lineopt .tools button { padding: 0 6px; font-size: 12px; }
+  .warnline { color: var(--warn); }
+  .muted { color: var(--muted); }
+  .badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+  .badge.kf { background: #1f3b22; border-color: #2f6b36; color: #9be7a8; }
+  .badge.interp { background: #3a2f12; border-color: #6b5520; color: #f3d27a; }
+  #status.ok { color: var(--ok); } #status.warn { color: var(--warn); } #status.err { color: var(--err); }
+  #kflist { position: relative; list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto;
+            border: 1px solid var(--line); border-radius: 6px; }
+  #kflist li { display: flex; gap: 6px; align-items: center; padding: 3px 8px; cursor: pointer; border-bottom: 1px solid var(--line); }
+  #kflist li:last-child { border-bottom: 0; }
+  #kflist li.cur { background: #2a3140; }
+  #kflist .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  #kflist .note { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  #loupe { width: 100%; height: 190px; border: 1px solid var(--line); border-radius: 6px; background: #000; display: block; }
+  textarea { width: 100%; resize: vertical; min-height: 44px; }
+  #banner { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 5px 12px;
+            border-radius: 6px; background: rgba(20,22,27,.88); border: 1px solid var(--line);
+            pointer-events: none; white-space: nowrap; }
+  #coords { position: absolute; right: 10px; bottom: 8px; padding: 2px 8px; border-radius: 5px;
+            background: rgba(20,22,27,.8); color: var(--muted); pointer-events: none; font-variant-numeric: tabular-nums; }
+  details summary { cursor: pointer; color: var(--muted); margin-top: 12px; }
+  kbd { background: #262a33; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  .help td { padding: 1px 6px 1px 0; vertical-align: top; }
+  .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <strong style="margin-right:6px">Gán nhãn L/E</strong>
+  <select id="seq" title="Sequence"></select>
+  <span class="sep"></span>
+  <button data-step="-150" title="PageUp">−150</button>
+  <button data-step="-15" title="Shift+A">−15</button>
+  <button data-step="-1" title="A">−1</button>
+  <input type="range" id="slider" min="0" max="0" value="0" style="min-width:120px">
+  <button data-step="1" title="D">+1</button>
+  <button data-step="15" title="Shift+D">+15</button>
+  <button data-step="150" title="PageDown">+150</button>
+  <input type="number" id="frameNum" title="Nhập số frame rồi Enter">
+  <span class="sep"></span>
+  <button id="prevKf" title="Q">◀ keyframe</button>
+  <button id="nextKf" title="E">keyframe ▶</button>
+  <span id="kfBadge" class="badge"></span>
+  <span class="sep evalonly"></span>
+  <button id="prevEval" class="evalonly" title="B">◀ có nhãn</button>
+  <button id="nextEval" class="evalonly" title="N">có nhãn ▶</button>
+  <span id="evalBadge" class="badge evalonly"></span>
+  <button id="acceptBtn" class="primary evalonly" title="Nội suy khớp vạch thật: đánh dấu đã kiểm tra và sang frame kế tiếp (Enter)">✓ Đúng</button>
+  <span id="progress" class="muted evalonly"></span>
+  <span class="sep"></span>
+  <span id="status" class="ok">Đã lưu</span>
+</header>
+<div id="timeline"><canvas id="tl"></canvas></div>
+
+<aside>
+  <h3>Người gán</h3>
+  <div class="row"><input id="annotator" class="grow" placeholder="Tên hoặc mã người gán"></div>
+
+  <h3>Đường đang vẽ</h3>
+  <div id="lineopts"></div>
+
+  <h3>Keyframe hiện tại</h3>
+  <div class="row">
+    <button id="mkKf" class="primary grow" title="K">Tạo keyframe từ nội suy (K)</button>
+    <button id="rmKf" class="danger" title="Xoá keyframe này">Xoá</button>
+  </div>
+  <textarea id="note" placeholder="Ghi chú: ví dụ “E bị đám đông che, suy từ frame trước” (Esc để thoát ô)"></textarea>
+
+  <h3>Hiển thị</h3>
+  <div class="row" style="flex-wrap:wrap; gap:10px">
+    <label><input type="checkbox" id="optContrast"> Tăng tương phản (C)</label>
+    <label><input type="checkbox" id="optFit" checked> Đường thẳng khớp (T)</label>
+    <label><input type="checkbox" id="optHide"> Ẩn nhãn (H)</label>
+  </div>
+  <div class="row"><button id="fitBtn">Vừa khung (F)</button><span id="zoomInfo" class="muted"></span></div>
+
+  <h3>Kính lúp</h3>
+  <canvas id="loupe"></canvas>
+
+  <h3>Danh sách keyframe <span id="kfCount" class="muted"></span></h3>
+  <ul id="kflist"></ul>
+
+  <details>
+    <summary>Quy ước và phím tắt</summary>
+    <p><b>L_safe</b>: mép của vạch sơn an toàn nằm <i>phía sân ga</i> (phía người đứng an toàn).
+       <b>L_track</b>: mép của <i>cùng vạch đó</i> nằm phía đường ray.
+       <b>E</b>: mép ngoài cùng của mặt sân ga, nơi sân ga kết thúc và bắt đầu khe/hố ray.
+       Dải tương phản tối cạnh vạch, nếu có, <i>không</i> tính là vạch.</p>
+    <p>Gán vị trí <b>thật</b> của đường, kể cả đoạn bị người che (suy từ phần nhìn thấy hoặc từ keyframe khác),
+       rồi đánh dấu “không chắc”. Chỉ gán trong phần ảnh nhìn thấy sân ga; không kéo dài ra ngoài.</p>
+    <p>Nên tạo keyframe khoảng mỗi 150 frame, và ở mọi chỗ đường nội suy (nét đứt) lệch khỏi vạch thật quá vài pixel.
+       Thanh thời gian: vạch đỏ = frame có nhãn chưa kiểm tra, xanh = đã kiểm tra, cam = keyframe.
+       Sửa một keyframe sẽ tự bỏ đánh dấu các frame đã kiểm tra nằm giữa nó và các keyframe kề bên.</p>
+    <table class="help">
+      <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Chọn L_safe / L_track / E</td></tr>
+      <tr><td>Click trái</td><td>Thêm điểm (tự chèn đúng chỗ)</td></tr>
+      <tr><td>Kéo điểm</td><td>Di chuyển điểm</td></tr>
+      <tr><td>Click phải lên điểm</td><td>Xoá điểm</td></tr>
+      <tr><td>Lăn chuột</td><td>Phóng to/thu nhỏ</td></tr>
+      <tr><td>Kéo phải / giữa / <kbd>Space</kbd>+kéo</td><td>Di chuyển ảnh</td></tr>
+      <tr><td><kbd>A</kbd> <kbd>D</kbd></td><td>Frame trước/sau (Shift: ±15, PgUp/PgDn: ±150)</td></tr>
+      <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>Keyframe trước/sau</td></tr>
+      <tr><td><kbd>B</kbd> <kbd>N</kbd></td><td>Frame có nhãn trước/sau (Shift+N: frame chưa kiểm tra kế tiếp)</td></tr>
+      <tr><td><kbd>Enter</kbd></td><td>Nội suy đúng ở frame này → đánh dấu đã kiểm tra, sang frame chưa kiểm tra kế tiếp</td></tr>
+      <tr><td><kbd>K</kbd></td><td>Tạo keyframe từ nội suy</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Hoàn tác / Lưu ngay</td></tr>
+    </table>
+  </details>
+</aside>
+
+<main id="stage">
+  <canvas id="view"></canvas>
+  <div id="banner"></div>
+  <div id="coords"></div>
+  <div id="toast"></div>
+</main>
+
+<script>
+"use strict";
+const LINES = [
+  { key: "L_safe",  desc: "mép vạch phía sân ga",   color: "#ff8a00" },
+  { key: "L_track", desc: "mép vạch phía đường ray", color: "#ff3fd8" },
+  { key: "E",       desc: "mép sân ga",              color: "#22d3ff" },
+];
+const $ = (id) => document.getElementById(id);
+const view = $("view"), ctx = view.getContext("2d");
+const loupe = $("loupe"), lctx = loupe.getContext("2d");
+
+const S = {
+  seqs: [], seq: null, frames: [], idx: 0, doc: null, active: "L_safe",
+  scale: 1, ox: 0, oy: 0, fitted: false,
+  contrast: false, showFit: true, hide: false,
+  ver: 0, savedVer: 0, undo: [],
+  hover: null, drag: null, pan: null, mouse: null, space: false,
+  evalFrames: [], evalSet: new Set(),
+};
+const tl = $("tl"), tctx = tl.getContext("2d");
+
+// ------------------------------------------------------------------ geometry (mirrors line_labels.py)
+function normOrder(pts) {
+  if (pts.length < 2) return pts.map((p) => [p[0], p[1]]);
+  let mx = 0, my = 0;
+  for (const [x, y] of pts) { mx += x; my += y; }
+  mx /= pts.length; my /= pts.length;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const [x, y] of pts) { const dx = x - mx, dy = y - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  const a = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  let dx = Math.cos(a), dy = Math.sin(a);
+  if (Math.abs(dy) >= Math.abs(dx)) { if (dy < 0) { dx = -dx; dy = -dy; } }
+  else if (dx < 0) { dx = -dx; dy = -dy; }
+  return pts.map((p) => [p, (p[0] - mx) * dx + (p[1] - my) * dy])
+            .sort((u, v) => u[1] - v[1]).map((u) => [u[0][0], u[0][1]]);
+}
+function resample(pts, n) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const total = cum[cum.length - 1], out = [];
+  for (let k = 0; k < n; k++) {
+    const t = total * k / (n - 1);
+    let i = 1; while (i < cum.length - 1 && cum[i] < t) i++;
+    const seg = cum[i] - cum[i - 1], u = seg > 0 ? (t - cum[i - 1]) / seg : 0;
+    out.push([pts[i - 1][0] + u * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + u * (pts[i][1] - pts[i - 1][1])]);
+  }
+  return out;
+}
+function blend(a, b, t) {
+  const n = Math.max(a.length, b.length, 2), ra = resample(a, n), rb = resample(b, n);
+  return ra.map((p, i) => [(1 - t) * p[0] + t * rb[i][0], (1 - t) * p[1] + t * rb[i][1]]);
+}
+function valid(pts) { return Array.isArray(pts) && pts.length >= 2; }
+function linesAt(frame) {
+  const out = {};
+  for (const { key } of LINES) {
+    const having = S.doc.keyframes.filter((k) => valid(k[key]));
+    if (!having.length) continue;
+    const before = having.filter((k) => k.frame <= frame), after = having.filter((k) => k.frame >= frame);
+    if (before.length && after.length) {
+      const a = before[before.length - 1], b = after[0];
+      out[key] = a.frame === b.frame ? a[key].map((p) => p.slice())
+                                     : blend(a[key], b[key], (frame - a.frame) / (b.frame - a.frame));
+    } else {
+      out[key] = (before.length ? before[before.length - 1] : after[0])[key].map((p) => p.slice());
+    }
+  }
+  return out;
+}
+function fitInfinite(pts) {   // TLS line: centre + unit direction
+  let mx = 0, my = 0;
+  for (const [x, y] of pts) { mx += x; my += y; }
+  mx /= pts.length; my /= pts.length;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const [x, y] of pts) { const dx = x - mx, dy = y - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  const a = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  return { cx: mx, cy: my, dx: Math.cos(a), dy: Math.sin(a) };
+}
+function fitSegment(pts) {    // TLS fit clipped to the points' extent (= line_labels.fit_segment)
+  const f = fitInfinite(pts);
+  const t = pts.map(([x, y]) => (x - f.cx) * f.dx + (y - f.cy) * f.dy);
+  const lo = Math.min(...t), hi = Math.max(...t);
+  return [[f.cx + lo * f.dx, f.cy + lo * f.dy], [f.cx + hi * f.dx, f.cy + hi * f.dy]];
+}
+function segmentsCross([p1, p2], [p3, p4]) {
+  const o = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  return o(p1, p2, p3) * o(p1, p2, p4) < 0 && o(p3, p4, p1) * o(p3, p4, p2) < 0;
+}
+// The pipeline zone uses straight fits of L and E; if they cross, the frame cannot be scored.
+function crossingWarnings(lines) {
+  const out = [];
+  if (!valid(lines.E)) return out;
+  const e = fitSegment(lines.E);
+  for (const key of ["L_safe", "L_track"]) {
+    if (valid(lines[key]) && segmentsCross(fitSegment(lines[key]), e)) out.push(key);
+  }
+  return out;
+}
+function maxResidual(pts) {
+  if (pts.length < 3) return 0;
+  const f = fitInfinite(pts);
+  return Math.max(...pts.map(([x, y]) => Math.abs(-(x - f.cx) * f.dy + (y - f.cy) * f.dx)));
+}
+
+// ------------------------------------------------------------------ state helpers
+const curFrame = () => S.frames[S.idx];
+const curKf = () => S.doc && S.doc.keyframes.find((k) => k.frame === curFrame());
+const imgSize = () => S.doc.image_size;
+function clampPt(x, y) {
+  const [w, h] = imgSize();
+  return [Math.round(Math.min(Math.max(x, 0), w - 1) * 100) / 100, Math.round(Math.min(Math.max(y, 0), h - 1) * 100) / 100];
+}
+function snapshot() {
+  S.undo.push(JSON.stringify({ k: S.doc.keyframes, r: S.doc.reviewed }));
+  if (S.undo.length > 300) S.undo.shift();
+}
+function changed() { S.ver++; scheduleSave(); renderPanel(); render(); }
+function undo() {
+  if (!S.undo.length) return;
+  const s = JSON.parse(S.undo.pop());
+  S.doc.keyframes = s.k; S.doc.reviewed = s.r;
+  changed();
+}
+const isChecked = (f) => S.doc.reviewed.includes(f) || S.doc.keyframes.some((k) => k.frame === f);
+// Editing a line on keyframe `frame` changes the interpolation up to the neighbouring keyframes
+// that hold the same line, so accepted frames in that open interval must be checked again.
+function invalidate(frame, line) {
+  const before = S.doc.reviewed.length;
+  for (const key of line ? [line] : LINES.map((l) => l.key)) {
+    const ks = S.doc.keyframes.filter((k) => k.frame !== frame && valid(k[key])).map((k) => k.frame);
+    const lo = Math.max(-Infinity, ...ks.filter((f) => f < frame));
+    const hi = Math.min(Infinity, ...ks.filter((f) => f > frame));
+    S.doc.reviewed = S.doc.reviewed.filter((r) => !(r > lo && r < hi));
+  }
+  const n = before - S.doc.reviewed.length;
+  if (n) toast(`Nội suy thay đổi: ${n} frame đã kiểm tra cần xem lại`);
+}
+let toastTimer = null;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+// ------------------------------------------------------------------ images
+const cache = new Map();
+function imageFor(seq, frame) {
+  const key = seq + "/" + frame;
+  if (cache.has(key)) { const im = cache.get(key); cache.delete(key); cache.set(key, im); return im; }
+  const im = new Image();
+  im.onload = () => {
+    if (S.seq === seq && curFrame() === frame) { if (!S.fitted) fit(); render(); }
+  };
+  im.src = `/api/image/${encodeURIComponent(seq)}/${frame}`;
+  cache.set(key, im);
+  while (cache.size > 48) cache.delete(cache.keys().next().value);
+  return im;
+}
+function prefetch() {
+  for (const d of [1, -1, 15, -15, 2]) {
+    const i = S.idx + d;
+    if (i >= 0 && i < S.frames.length) imageFor(S.seq, S.frames[i]);
+  }
+}
+
+// ------------------------------------------------------------------ view transform
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  for (const c of [view, loupe, tl]) {
+    c.width = Math.round(c.clientWidth * dpr);
+    c.height = Math.round(c.clientHeight * dpr);
+  }
+  render(); drawTimeline();
+}
+function fit() {
+  if (!S.doc) return;
+  const [w, h] = imgSize(), W = view.clientWidth, H = view.clientHeight;
+  S.scale = Math.min(W / w, H / h) * 0.97;
+  S.ox = (W - w * S.scale) / 2; S.oy = (H - h * S.scale) / 2;
+  S.fitted = true;
+  render();
+}
+const toScreen = (p) => [p[0] * S.scale + S.ox, p[1] * S.scale + S.oy];
+const toImage = (sx, sy) => [(sx - S.ox) / S.scale, (sy - S.oy) / S.scale];
+
+// ------------------------------------------------------------------ drawing
+function drawLines(c, lines, map, opts) {
+  const [w, h] = imgSize();
+  for (const L of LINES) {
+    const pts = lines[L.key];
+    if (!pts || !pts.length) continue;
+    const sp = pts.map(map);
+    if (opts.fit && pts.length >= 2) {
+      const f = fitInfinite(pts), r = w + h;
+      const a = map([f.cx - f.dx * r, f.cy - f.dy * r]), b = map([f.cx + f.dx * r, f.cy + f.dy * r]);
+      const [x0, y0] = map([0, 0]), [x1, y1] = map([w, h]);
+      c.save(); c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.clip();
+      c.setLineDash([2, 5]); c.lineWidth = 1; c.strokeStyle = L.color; c.globalAlpha = 0.55;
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); c.restore();
+    }
+    if (sp.length >= 2) {
+      c.save(); c.lineJoin = "round"; c.lineCap = "round";
+      if (opts.ghost) c.setLineDash([9, 6]);
+      c.beginPath(); sp.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+      c.strokeStyle = "rgba(0,0,0,.75)"; c.lineWidth = 4; c.stroke();
+      c.strokeStyle = L.color; c.lineWidth = opts.ghost ? 1.5 : 2; c.stroke(); c.restore();
+    }
+    if (opts.handles) {
+      sp.forEach((p, i) => {
+        const hov = S.hover && S.hover.line === L.key && S.hover.i === i;
+        c.beginPath(); c.arc(p[0], p[1], L.key === S.active ? 5 : 4, 0, Math.PI * 2);
+        c.fillStyle = L.color; c.fill();
+        c.lineWidth = hov ? 2.5 : 1.2; c.strokeStyle = hov ? "#fff" : "#000"; c.stroke();
+      });
+    }
+    if (opts.labels && sp.length) {
+      const p = sp[0];
+      c.font = "600 12px Segoe UI, sans-serif";
+      c.lineWidth = 3; c.strokeStyle = "rgba(0,0,0,.8)"; c.strokeText(L.key, p[0] + 8, p[1] - 6);
+      c.fillStyle = L.color; c.fillText(L.key, p[0] + 8, p[1] - 6);
+    }
+  }
+}
+function currentLines() {
+  const kf = curKf();
+  if (kf) { const o = {}; for (const { key } of LINES) o[key] = kf[key] || []; return { lines: o, ghost: false }; }
+  return { lines: linesAt(curFrame()), ghost: true };
+}
+function render() {
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#0c0d10"; ctx.fillRect(0, 0, view.width, view.height);
+  if (!S.doc || !S.frames.length) return;
+  const im = imageFor(S.seq, curFrame());
+  ctx.setTransform(dpr * S.scale, 0, 0, dpr * S.scale, dpr * S.ox, dpr * S.oy);
+  ctx.imageSmoothingEnabled = S.scale < 2;
+  if (S.contrast) ctx.filter = "contrast(1.7) brightness(1.05)";
+  if (im.complete && im.naturalWidth) ctx.drawImage(im, 0, 0);
+  ctx.filter = "none";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const { lines, ghost } = currentLines();
+  if (!S.hide) drawLines(ctx, lines, toScreen, { ghost, handles: !ghost, fit: S.showFit && !ghost, labels: true });
+  const banner = $("banner");
+  if (ghost) {
+    const ks = S.doc.keyframes.map((k) => k.frame);
+    const a = ks.filter((f) => f < curFrame()).pop(), b = ks.find((f) => f > curFrame());
+    const todo = S.evalSet.has(curFrame()) && !isChecked(curFrame());
+    banner.textContent = !ks.length ? "Chưa có keyframe nào. Nhấn K để tạo keyframe tại frame này."
+      : `Nét đứt = nội suy ${a !== undefined ? "từ " + a : ""}${a !== undefined && b !== undefined ? " đến " : ""}${b !== undefined ? b : ""}. `
+        + (todo ? "Khớp vạch thật thì Enter, lệch thì K." : "Lệch khỏi vạch thật thì nhấn K để tạo keyframe.");
+    banner.style.display = "";
+  } else banner.style.display = "none";
+  const crossing = crossingWarnings(lines);
+  if (crossing.length) {
+    banner.textContent = `⚠ ${crossing.join(", ")} cắt E (theo đường thẳng khớp): frame này không chấm được. `
+      + "Bỏ bớt điểm ở phía xa, nơi hai đường gần chạm nhau.";
+    banner.style.display = "";
+    banner.style.borderColor = "var(--err)";
+  } else banner.style.borderColor = "";
+  $("zoomInfo").textContent = `${Math.round(S.scale * 100)}%`;
+  renderLoupe();
+}
+function renderLoupe() {
+  const dpr = window.devicePixelRatio || 1, W = loupe.clientWidth, H = loupe.clientHeight;
+  lctx.setTransform(1, 0, 0, 1, 0, 0);
+  lctx.fillStyle = "#000"; lctx.fillRect(0, 0, loupe.width, loupe.height);
+  if (!S.mouse || !S.doc) return;
+  const im = imageFor(S.seq, curFrame());
+  const [cx, cy] = S.mouse.img, z = Math.max(5, S.scale * 3);
+  const map = (p) => [(p[0] - cx) * z + W / 2, (p[1] - cy) * z + H / 2];
+  lctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - cx * z), dpr * (H / 2 - cy * z));
+  lctx.imageSmoothingEnabled = false;
+  if (S.contrast) lctx.filter = "contrast(1.7) brightness(1.05)";
+  if (im.complete && im.naturalWidth) lctx.drawImage(im, 0, 0);
+  lctx.filter = "none";
+  lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const { lines, ghost } = currentLines();
+  if (!S.hide) drawLines(lctx, lines, map, { ghost, handles: !ghost, fit: false, labels: false });
+  lctx.strokeStyle = "rgba(255,255,255,.9)"; lctx.lineWidth = 1;
+  lctx.beginPath(); lctx.moveTo(W / 2 - 10, H / 2); lctx.lineTo(W / 2 + 10, H / 2);
+  lctx.moveTo(W / 2, H / 2 - 10); lctx.lineTo(W / 2, H / 2 + 10); lctx.stroke();
+}
+
+// ------------------------------------------------------------------ side panel
+function renderPanel() {
+  if (!S.doc) return;
+  const kf = curKf();
+  $("lineopts").innerHTML = "";
+  for (const L of LINES) {
+    const pts = kf ? (kf[L.key] || []) : [];
+    const unc = kf && (kf.uncertain || []).includes(L.key);
+    const res = valid(pts) ? maxResidual(pts) : 0;
+    const div = document.createElement("div");
+    div.className = "lineopt" + (S.active === L.key ? " active" : "");
+    div.innerHTML = `<span class="sw" style="background:${L.color}"></span>
+      <b>${LINES.indexOf(L) + 1}. ${L.key}</b>
+      <span class="${pts.length === 1 ? "warnline" : "muted"}">${pts.length} điểm${pts.length === 1 ? " (cần ≥ 2)" : ""}</span>
+      <span class="desc">${L.desc}${res > 3 ? ` · cong tối đa ${res.toFixed(1)} px so với đường thẳng` : ""}</span>
+      <span class="tools">
+        <label><input type="checkbox" ${unc ? "checked" : ""} ${kf ? "" : "disabled"}> không chắc</label>
+        <button ${kf && pts.length ? "" : "disabled"}>Xoá đường</button>
+      </span>`;
+    div.addEventListener("click", () => { S.active = L.key; renderPanel(); render(); });
+    const [cb] = div.getElementsByTagName("input");
+    cb.addEventListener("click", (e) => e.stopPropagation());
+    cb.addEventListener("change", () => {
+      snapshot();
+      const set = new Set(kf.uncertain || []);
+      cb.checked ? set.add(L.key) : set.delete(L.key);
+      kf.uncertain = LINES.map((l) => l.key).filter((k) => set.has(k));
+      changed();
+    });
+    div.querySelector("button").addEventListener("click", (e) => {
+      e.stopPropagation(); snapshot(); kf[L.key] = []; invalidate(kf.frame, L.key); changed();
+    });
+    $("lineopts").appendChild(div);
+  }
+  const note = $("note");
+  note.disabled = !kf;
+  if (document.activeElement !== note) note.value = kf ? (kf.note || "") : "";
+  $("mkKf").disabled = !!kf; $("rmKf").disabled = !kf;
+  const badge = $("kfBadge");
+  badge.className = "badge " + (kf ? "kf" : "interp");
+  badge.textContent = kf ? "keyframe" : "nội suy";
+  $("frameNum").value = curFrame();
+  $("slider").value = S.idx;
+  $("kfCount").textContent = `(${S.doc.keyframes.length})`;
+  const list = $("kflist");
+  list.innerHTML = "";
+  for (const k of S.doc.keyframes) {
+    const li = document.createElement("li");
+    if (k.frame === curFrame()) li.className = "cur";
+    const dots = LINES.map((L) => `<span class="dot" title="${L.key}" style="background:${valid(k[L.key]) ? L.color : "transparent"};border:1px solid ${L.color}"></span>`).join("");
+    const unc = (k.uncertain || []).length ? ` <span class="warnline" title="không chắc: ${k.uncertain.join(", ")}">?</span>` : "";
+    li.innerHTML = `<b style="width:48px">${k.frame}</b>${dots}${unc}<span class="note"></span>`;
+    li.querySelector(".note").textContent = k.note || "";
+    li.addEventListener("click", () => gotoFrame(k.frame));
+    list.appendChild(li);
+  }
+  const cur = list.querySelector(".cur");   // scroll the list only, never the whole panel
+  if (cur) {
+    const top = cur.offsetTop, h = cur.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + h > list.scrollTop + list.clientHeight) list.scrollTop = top + h - list.clientHeight;
+  }
+
+  const hasEval = S.evalFrames.length > 0;
+  if (hasEval) {
+    const f = curFrame(), isEval = S.evalSet.has(f), ok = isChecked(f), eb = $("evalBadge");
+    eb.className = "badge evalonly " + (!isEval ? "none" : ok ? "done" : "todo");
+    eb.textContent = !isEval ? "không nhãn" : ok ? "đã kiểm tra" : "chưa kiểm tra";
+    eb.title = !isEval ? "Frame này không có nhãn người" : "Frame có nhãn người";
+    const n = S.evalFrames.filter(isChecked).length;
+    $("progress").textContent = `${n}/${S.evalFrames.length}`;
+    $("progress").title = "Số frame có nhãn người đã kiểm tra L/E";
+  }
+  document.querySelectorAll(".evalonly").forEach((el) => el.classList.toggle("hidden", !hasEval));
+  drawTimeline();
+}
+
+// ------------------------------------------------------------------ timeline
+function tlX(f) {
+  const a = S.frames[0], b = S.frames[S.frames.length - 1], W = tl.clientWidth;
+  return 8 + (W - 16) * (b > a ? (f - a) / (b - a) : 0);
+}
+function drawTimeline() {
+  const dpr = window.devicePixelRatio || 1, W = tl.clientWidth, H = tl.clientHeight;
+  tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  tctx.clearRect(0, 0, W, H);
+  if (!S.doc || !S.frames.length) return;
+  tctx.fillStyle = "#2c313b"; tctx.fillRect(8, H / 2 - 1, W - 16, 2);
+  for (const f of S.evalFrames) {
+    tctx.fillStyle = isChecked(f) ? "#3ccf7e" : "#ff5a5a";
+    tctx.fillRect(Math.round(tlX(f)) - 1, 9, 2, H - 18);
+  }
+  tctx.fillStyle = "#ff8a00";
+  for (const k of S.doc.keyframes) tctx.fillRect(Math.round(tlX(k.frame)) - 1.5, 3, 3, H - 6);
+  tctx.fillStyle = "#fff"; tctx.fillRect(Math.round(tlX(curFrame())) - 1, 0, 2, H);
+}
+let tlDrag = false;
+function tlPick(e) {
+  const r = tl.getBoundingClientRect(), x = e.clientX - r.left;
+  const a = S.frames[0], b = S.frames[S.frames.length - 1];
+  let best = null;   // snap to an annotated frame within 5 px
+  for (const g of S.evalFrames) { const d = Math.abs(tlX(g) - x); if (d <= 5 && (!best || d < best.d)) best = { g, d }; }
+  gotoFrame(best ? best.g : Math.round(a + (b - a) * Math.min(1, Math.max(0, (x - 8) / (r.width - 16)))));
+}
+tl.addEventListener("mousedown", (e) => { if (S.doc) { tlDrag = true; tlPick(e); } });
+
+// ------------------------------------------------------------------ review of annotated frames
+function jumpEval(dir) {
+  const f = curFrame(), ev = S.evalFrames;
+  const t = dir > 0 ? ev.find((x) => x > f) : ev.filter((x) => x < f).pop();
+  if (t !== undefined) gotoFrame(t);
+}
+function nextUnchecked(from) {
+  const ev = S.evalFrames;
+  let t = ev.find((f) => f > from && !isChecked(f));
+  if (t === undefined) t = ev.find((f) => !isChecked(f));
+  return t;
+}
+function gotoNextUnchecked() {
+  const t = nextUnchecked(curFrame());
+  if (t === undefined) toast("Đã kiểm tra hết các frame có nhãn"); else gotoFrame(t);
+}
+function accept() {
+  if (!S.evalFrames.length) return;
+  const f = curFrame();
+  if (S.evalSet.has(f) && !curKf()) {
+    const l = linesAt(f);
+    if (!valid(l.L_safe) || !valid(l.E)) { toast("Chưa đủ L_safe và E để nội suy: tạo keyframe trước (K)"); return; }
+    if (crossingWarnings(l).length) { toast("L cắt E ở frame này: nhấn K và bỏ bớt điểm phía xa trước"); return; }
+    if (!S.doc.reviewed.includes(f)) {
+      snapshot();
+      S.doc.reviewed.push(f); S.doc.reviewed.sort((x, y) => x - y);
+      changed();
+    }
+  }
+  gotoNextUnchecked();
+}
+
+// ------------------------------------------------------------------ navigation
+function setIdx(i) {
+  if (!S.frames.length) return;
+  S.idx = Math.max(0, Math.min(S.frames.length - 1, i));
+  S.hover = null;
+  localStorage.setItem("rg-lines-pos", JSON.stringify({ seq: S.seq, frame: curFrame() }));
+  renderPanel(); render(); prefetch();
+}
+function gotoFrame(f) {
+  let best = 0;
+  S.frames.forEach((x, i) => { if (Math.abs(x - f) < Math.abs(S.frames[best] - f)) best = i; });
+  setIdx(best);
+}
+function jumpKf(dir) {
+  const ks = S.doc.keyframes.map((k) => k.frame), f = curFrame();
+  const t = dir > 0 ? ks.find((x) => x > f) : ks.filter((x) => x < f).pop();
+  if (t !== undefined) gotoFrame(t);
+}
+function makeKeyframe() {
+  if (curKf()) return;
+  snapshot();
+  const lines = linesAt(curFrame());
+  const kf = { frame: curFrame(), uncertain: [], note: "", updated: "" };
+  for (const { key } of LINES) kf[key] = (lines[key] || []).map(([x, y]) => clampPt(x, y));
+  S.doc.reviewed = S.doc.reviewed.filter((r) => r !== kf.frame);
+  S.doc.keyframes.push(kf);
+  S.doc.keyframes.sort((a, b) => a.frame - b.frame);
+  changed();
+}
+function removeKeyframe() {
+  const kf = curKf();
+  if (!kf || !confirm(`Xoá keyframe ${kf.frame}?`)) return;
+  snapshot();
+  S.doc.keyframes = S.doc.keyframes.filter((k) => k !== kf);
+  invalidate(kf.frame);
+  changed();
+}
+
+// ------------------------------------------------------------------ saving
+let saveTimer = null, saving = null;
+function setStatus(text, cls) { const s = $("status"); s.textContent = text; s.className = cls; }
+function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 800); setStatus("Chưa lưu…", "warn"); }
+function payload() {
+  return {
+    annotator: S.doc.annotator || "",
+    reviewed: S.doc.reviewed,
+    keyframes: S.doc.keyframes.map((k) => {
+      const o = { frame: k.frame, uncertain: k.uncertain || [], note: k.note || "", updated: k.updated || "" };
+      for (const { key } of LINES) o[key] = valid(k[key]) ? k[key] : [];
+      return o;
+    }),
+  };
+}
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (saving) await saving;
+  if (!S.doc || S.ver === S.savedVer) return;
+  const ver = S.ver, seq = S.seq, body = JSON.stringify(payload());
+  saving = fetch(`/api/labels/${encodeURIComponent(seq)}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body,
+  }).then(async (r) => {
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    if (S.seq === seq) S.savedVer = ver;
+    if (S.ver === S.savedVer) setStatus(`Đã lưu · ${j.keyframes} keyframe`, "ok");
+  }).catch((e) => setStatus("Lỗi lưu: " + e.message, "err"))
+    .finally(() => { saving = null; });
+  await saving;
+  if (S.seq === seq && S.ver !== S.savedVer && $("status").className !== "err") scheduleSave();
+}
+
+// ------------------------------------------------------------------ loading
+async function loadSequence(name, frame) {
+  if (S.doc && S.ver !== S.savedVer) await saveNow();
+  const r = await fetch(`/api/labels/${encodeURIComponent(name)}`);
+  const doc = await r.json();
+  if (!r.ok) { setStatus("Lỗi đọc nhãn: " + (doc.error || r.status), "err"); return; }
+  for (const k of doc.keyframes) for (const { key } of LINES) k[key] = k[key] || [];
+  doc.reviewed = doc.reviewed || [];
+  const info = S.seqs.find((s) => s.name === name);
+  S.seq = name; S.doc = doc; S.undo = []; S.ver = S.savedVer = 0; S.fitted = false;
+  S.frames = info.frames;
+  S.evalFrames = info.eval_frames || []; S.evalSet = new Set(S.evalFrames);
+  $("seq").value = name;
+  $("slider").max = S.frames.length - 1;
+  $("annotator").value = doc.annotator || "";
+  setStatus(`Đã lưu · ${doc.keyframes.length} keyframe`, "ok");
+  if (frame !== undefined) gotoFrame(frame);
+  else if (doc.keyframes.length) gotoFrame(doc.keyframes[0].frame);
+  else if (S.evalFrames.length) gotoFrame(S.evalFrames[0]);
+  else setIdx(0);
+}
+async function init() {
+  const r = await fetch("/api/sequences");
+  const j = await r.json();
+  S.seqs = j.sequences;
+  for (const s of S.seqs) {
+    const o = document.createElement("option");
+    o.value = s.name;
+    o.textContent = `${s.name} (${s.frames.length} frame${s.keyframes > 0 ? `, ${s.keyframes} keyframe` : ""})`;
+    $("seq").appendChild(o);
+  }
+  let pos = null;
+  try { pos = JSON.parse(localStorage.getItem("rg-lines-pos")); } catch (e) { pos = null; }
+  const hash = new URLSearchParams(location.hash.slice(1));   // #seq=<name>&frame=<n>
+  if (hash.get("seq")) pos = { seq: hash.get("seq"), frame: hash.has("frame") ? +hash.get("frame") : undefined };
+  const start = pos && S.seqs.some((s) => s.name === pos.seq) ? pos : { seq: S.seqs[0].name };
+  resizeCanvas();
+  await loadSequence(start.seq, start.frame);
+}
+
+// ------------------------------------------------------------------ mouse
+function hitTest(sx, sy) {
+  const kf = curKf();
+  if (!kf || S.hide) return null;
+  let best = null;
+  const order = [S.active, ...LINES.map((l) => l.key).filter((k) => k !== S.active)];
+  for (const key of order) {
+    (kf[key] || []).forEach((p, i) => {
+      const [px, py] = toScreen(p), d = Math.hypot(px - sx, py - sy);
+      if (d <= 9 && (!best || d < best.d - 0.5)) best = { line: key, i, d };
+    });
+    if (best) break;
+  }
+  return best;
+}
+function canvasXY(e) { const r = view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+view.addEventListener("contextmenu", (e) => e.preventDefault());
+view.addEventListener("mousedown", (e) => {
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  if (!S.doc) return;
+  const [sx, sy] = canvasXY(e);
+  const hit = hitTest(sx, sy);
+  if (e.button === 1 || (e.button === 0 && S.space) || (e.button === 2 && !hit)) {
+    S.pan = { sx, sy, ox: S.ox, oy: S.oy }; view.style.cursor = "grabbing"; e.preventDefault(); return;
+  }
+  const kf = curKf();
+  if (e.button === 2 && hit) {
+    snapshot(); kf[hit.line].splice(hit.i, 1); S.hover = null; invalidate(kf.frame, hit.line); changed(); return;
+  }
+  if (e.button !== 0) return;
+  if (hit) { S.active = hit.line; S.drag = { line: hit.line, i: hit.i, moved: false }; renderPanel(); return; }
+  if (!kf) { flashBanner(); return; }
+  snapshot();
+  const [x, y] = clampPt(...toImage(sx, sy));
+  kf[S.active] = normOrder([...(kf[S.active] || []), [x, y]]);
+  invalidate(kf.frame, S.active);
+  changed();
+});
+window.addEventListener("mousemove", (e) => {
+  if (!S.doc) return;
+  if (tlDrag) { tlPick(e); return; }
+  const [sx, sy] = canvasXY(e);
+  if (S.pan) { S.ox = S.pan.ox + sx - S.pan.sx; S.oy = S.pan.oy + sy - S.pan.sy; render(); return; }
+  const inside = e.target === view;
+  if (inside || S.drag) {
+    const img = toImage(sx, sy);
+    S.mouse = { img };
+    $("coords").textContent = `x ${img[0].toFixed(1)}  y ${img[1].toFixed(1)}`;
+  }
+  if (S.drag) {
+    const kf = curKf();
+    if (!S.drag.moved) { snapshot(); S.drag.moved = true; }
+    kf[S.drag.line][S.drag.i] = clampPt(...toImage(sx, sy));
+    render(); return;
+  }
+  if (inside) {
+    const h = hitTest(sx, sy);
+    if ((h && (!S.hover || h.line !== S.hover.line || h.i !== S.hover.i)) || (!h && S.hover)) S.hover = h;
+    view.style.cursor = S.space ? "grab" : h ? "move" : "crosshair";
+    render();
+  }
+});
+window.addEventListener("mouseup", () => {
+  tlDrag = false;
+  if (S.pan) { S.pan = null; view.style.cursor = S.space ? "grab" : "crosshair"; }
+  if (S.drag) {
+    const { line, moved } = S.drag; S.drag = null;
+    if (moved) { const kf = curKf(); kf[line] = normOrder(kf[line]); invalidate(kf.frame, line); changed(); }
+  }
+});
+view.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const [sx, sy] = canvasXY(e);
+  const f = Math.exp(-e.deltaY * 0.0015), ns = Math.min(40, Math.max(0.05, S.scale * f));
+  S.ox = sx - (sx - S.ox) * ns / S.scale; S.oy = sy - (sy - S.oy) * ns / S.scale; S.scale = ns;
+  render();
+}, { passive: false });
+view.addEventListener("mouseleave", () => { $("coords").textContent = ""; });
+let bannerTimer = null;
+function flashBanner() {
+  const b = $("banner");
+  b.style.borderColor = "var(--warn)";
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.style.borderColor = ""; }, 700);
+}
+
+// ------------------------------------------------------------------ keyboard & controls
+window.addEventListener("keydown", (e) => {
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) && e.target.type !== "checkbox" && e.target.type !== "range";
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveNow(); return; }
+  if (e.key === "Escape") { e.target.blur && e.target.blur(); return; }
+  if (typing) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === " ") { S.space = true; view.style.cursor = "grab"; e.preventDefault(); return; }
+  if (["1", "2", "3"].includes(k)) { S.active = LINES[+k - 1].key; renderPanel(); render(); }
+  else if (k === "a") setIdx(S.idx - (e.shiftKey ? 15 : 1));
+  else if (k === "d") setIdx(S.idx + (e.shiftKey ? 15 : 1));
+  else if (e.key === "PageUp") { e.preventDefault(); setIdx(S.idx - 150); }
+  else if (e.key === "PageDown") { e.preventDefault(); setIdx(S.idx + 150); }
+  else if (e.key === "Enter") accept();
+  else if (k === "b") jumpEval(-1);
+  else if (k === "n") (e.shiftKey ? gotoNextUnchecked() : jumpEval(1));
+  else if (k === "q") jumpKf(-1);
+  else if (k === "e") jumpKf(1);
+  else if (k === "k") makeKeyframe();
+  else if (k === "f") fit();
+  else if (k === "c") { $("optContrast").checked = S.contrast = !S.contrast; render(); }
+  else if (k === "t") { $("optFit").checked = S.showFit = !S.showFit; render(); }
+  else if (k === "h") { $("optHide").checked = S.hide = !S.hide; render(); }
+  else return;
+  e.preventDefault();
+});
+window.addEventListener("keyup", (e) => { if (e.key === " ") { S.space = false; view.style.cursor = "crosshair"; } });
+document.querySelectorAll("button[data-step]").forEach((b) => b.addEventListener("click", () => setIdx(S.idx + +b.dataset.step)));
+$("slider").addEventListener("input", (e) => setIdx(+e.target.value));
+$("frameNum").addEventListener("change", (e) => { gotoFrame(+e.target.value); e.target.blur(); });
+$("prevKf").addEventListener("click", () => jumpKf(-1));
+$("prevEval").addEventListener("click", () => jumpEval(-1));
+$("nextEval").addEventListener("click", () => jumpEval(1));
+$("acceptBtn").addEventListener("click", accept);
+$("nextKf").addEventListener("click", () => jumpKf(1));
+$("mkKf").addEventListener("click", makeKeyframe);
+$("rmKf").addEventListener("click", removeKeyframe);
+$("fitBtn").addEventListener("click", fit);
+$("seq").addEventListener("change", (e) => loadSequence(e.target.value));
+$("optContrast").addEventListener("change", (e) => { S.contrast = e.target.checked; render(); });
+$("optFit").addEventListener("change", (e) => { S.showFit = e.target.checked; render(); });
+$("optHide").addEventListener("change", (e) => { S.hide = e.target.checked; render(); });
+$("annotator").addEventListener("change", (e) => { S.doc.annotator = e.target.value.trim(); changed(); });
+let noteSnap = false;
+$("note").addEventListener("input", (e) => {
+  const kf = curKf(); if (!kf) return;
+  if (!noteSnap) { snapshot(); noteSnap = true; }
+  kf.note = e.target.value; S.ver++; scheduleSave(); renderPanel();
+});
+$("note").addEventListener("blur", () => { noteSnap = false; });
+window.addEventListener("resize", resizeCanvas);
+window.addEventListener("hashchange", () => {
+  const h = new URLSearchParams(location.hash.slice(1)), seq = h.get("seq");
+  const frame = h.has("frame") ? +h.get("frame") : undefined;
+  if (seq && seq !== S.seq && S.seqs.some((s) => s.name === seq)) loadSequence(seq, frame);
+  else if (frame !== undefined && S.doc) gotoFrame(frame);
+});
+window.addEventListener("beforeunload", (e) => { if (S.doc && S.ver !== S.savedVer) { e.preventDefault(); e.returnValue = ""; } });
+init().catch((e) => setStatus("Không tải được: " + e.message, "err"));
+</script>
+</body>
+</html>

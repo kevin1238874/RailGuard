@@ -116,6 +116,8 @@ railguard calibrate \
 
 In the desktop window click **L0, L1, E0, E1**, then `S` to save, `U` undo, `R` reset, or `Esc` cancel. The calibration persists **normalized coordinates** and is valid only for the camera/view used. **Review L/E visually**; a wrong line can produce a plausible but incorrect alert. `configs/example_manual.yaml` is intentionally synthetic—never evaluate RailEye3D with it without re-calibration.
 
+**Ground-truth L/E for evaluating M2.** `railguard label-lines --images data --labels labels/lines` opens a browser tool to draw the safety stripe's two edges (`L_safe`, `L_track`) and the platform edge (`E`) on keyframes. Lines are interpolated between keyframes, because the train-mounted camera drifts slightly while passengers board. The conventions and the blind-labelling rules are in [labels/lines/README.md](labels/lines/README.md); `railguard.line_labels.load_labels(...).zone_at(frame)` returns the labelled zone for any frame.
+
 ### Step D — Test one image
 
 ```bash
@@ -169,27 +171,14 @@ railguard train --data data/processed/yolo/data.yaml --weights yolo11n.pt --epoc
 
 This trains a **person detector**, not a new safety-line classifier or a pose network. It requires train/val images with box labels and does not fine-tune `yolo11n-pose.pt`. Training scripts must never access test annotations to tune parameters. The test split may be exported but must **not** be used for fitting.
 
-### Step G — Interactive Web UI (**RailGuard Studio · HTML5/Canvas**)
+### Demo of the final configuration
 
 ```bash
-# Install core + YOLO detection dependencies:
-pip install -e ".[vision,dev]"
-
-# Start RailGuard Studio web server (default port 8502):
-python -m railguard.server
-# or via CLI:
-railguard studio --port 8502
+python -m railguard demo           # http://127.0.0.1:8502/  (YOLO11m + R + F + P + H vs YOLO11n baseline)
+python -m railguard demo --check   # rerun on all val/test frames; must match the reported ablation 310/310
 ```
 
-Open **`http://localhost:8502`** in your browser and follow the interactive workflow:
-
-1. **Upload an RGB station image (`JPG / PNG / WEBP`):** uploading a new image resets previous boundary points and detection results cleanly, waiting for your method choice.
-2. **Choose line detection method (L & E):**
-   - **1. LAB Color + Canny + Hough (`lab_canny_hough`):** adaptive LAB yellow/white paint mask + Canny curb edge detection with projective vanishing-point convergence. Auto-locks points to prevent accidental drag.
-   - **2. Hybrid Region + RANSAC (`hybrid_region_evidence`):** combines HSV/LAB paint cues, RANSAC clustering + Hough candidates, ceiling-rafter filtering, and two-sided brightness drop verification. Auto-locks points.
-   - **3. Manual Mode (`manual`):** unlocks direct click placement and dragging of the four boundary endpoints (`L0`, `L1`, `E0`, `E1`) on the HTML5 canvas.
-3. **Select person detector (M3):** choose `YOLO11 Pose` (Crop-Pose multi-scale ankle detection for both near and distant passengers) or `YOLO11 Detection` (Bounding-Box bottom-center).
-4. **Run Safety Check & Export:** click **Chạy Kiểm Tra An Toàn** to evaluate per-person `DANGER / SAFE / UNKNOWN` status, view annotated detections, and download the PNG overlay or JSON report.
+Upload a platform image (or pick one of six RailEye3D samples), choose the track side, press **Phân tích**. Results and the selection protocol: [docs/RESULTS.md](docs/RESULTS.md).
 
 Run `python -m pytest -q` after updating.
 
@@ -208,21 +197,24 @@ RailGuard/
 │   ├── foot_refinement.py   # foot-point estimation & refinement
 │   ├── classic_detectors.py # HOG+SVM & MOG2 baselines
 │   ├── pipeline.py          # M4 spatial analysis and image overlays
-│   ├── server.py            # lightweight HTTP backend for RailGuard Studio
-│   ├── studio/
-│   │   └── index.html       # HTML5/Canvas RailGuard Studio web UI
-│   ├── ui_state.py          # UI session state and export helpers
-│   ├── zone_editor.py       # coordinate normalization & YAML persistence
+│   ├── single_image.py      # single-image add-ons: L-only fallback (F), reflection filters (R, H)
+│   ├── final_pipeline.py    # frozen final configuration (shared by evaluation and demo)
+│   ├── line_labels.py, line_labeler.py, line_eval.py   # hand-labelled L/E ground truth and M2 scoring
+│   ├── factor_eval.py, ablation.py                       # 2x2 module study and D/R/F/P/H ablation
+│   ├── danger_zone.py, m2_select.py, seg_m2.py           # protocol v2: M2 selection data, grid search, learned M2
+│   ├── g2.py, g3.py, g4.py, g5.py                        # protocol v2: val selection, test, error analysis, swap
+│   ├── demo_app.py          # web demo (railguard demo)
+│   ├── studio/              # demo.html and line_labeler.html
 │   ├── splitting.py         # leakage checks and sequence-level split
 │   ├── metrics.py           # IoU matching and binary metrics
 │   ├── evaluate.py          # per-instance evaluation, failure export
-│   ├── experiments.py       # E1–E5 benchmark runner
+│   ├── experiments.py       # E1–E5 benchmark runner (synthetic fixtures)
 │   ├── export_yolo.py       # optional person detector data export/training
-│   └── cli.py               # runnable CLI commands (including `studio`)
+│   └── cli.py               # runnable CLI commands
 ├── tests/                   # synthetic unit/integration tests
 ├── configs/                 # per-camera & M1 configuration templates
 ├── scripts/                 # synthetic smoke-test generator
-├── docs/                    # protocol, methodology, experiments & progress
+├── docs/                    # BAO_CAO (report, v1 + v2), RESULTS, PROTOCOL_V2, RESULTS_PHASE1, M2 details
 ├── pyproject.toml
 ├── requirements.txt
 └── README.md
