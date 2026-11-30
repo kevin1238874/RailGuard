@@ -135,6 +135,7 @@ railguard g3 --jobs 12         # khoá code bằng mã băm, chấm Fels (test) 
 railguard g4 --jobs 12         # phân tích lỗi trên Fels, ảnh minh hoạ trong outputs/real_eval/g4/renders/
 railguard g5-swap --jobs 12    # đổi chiều: val Fels, test Stockerau
 python -m railguard.footpoint_eval   # so sánh điểm chân: tâm đáy box hay mắt cá (YOLO11m-Pose)
+python -m railguard.station_compare  # cổ điển hay học được: so sánh 3 bộ dò vạch theo từng ga
 
 # Hình trong báo cáo (cần ảnh RailEye3D và outputs/ của các lệnh trên)
 python scripts/make_report_figures.py
@@ -177,7 +178,7 @@ RailGuard/
 │   ├── factor_eval.py, ablation.py       # bảng 2x2, ablation, bootstrap
 │   ├── danger_zone.py, m2_select.py, seg_m2.py   # protocol v2: dữ liệu Moscow, G1, YOLO-seg
 │   ├── g2.py, g3.py, g4.py, g5.py        # protocol v2: G2–G5
-│   ├── footpoint_eval.py                 # so sánh điểm chân
+│   ├── footpoint_eval.py, station_compare.py   # so sánh điểm chân; so sánh bộ dò vạch theo từng ga
 │   ├── demo_app.py, studio/              # web demo và công cụ gán nhãn
 │   └── cli.py                            # các lệnh `railguard ...`
 ├── labels/lines/                         # nhãn L/E tự gán (JSON)

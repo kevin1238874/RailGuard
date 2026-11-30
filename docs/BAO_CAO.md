@@ -18,7 +18,8 @@
   1. Detector là nút thắt lớn nhất: người bị bỏ sót là người bị che từ 50% trở lên, và model lớn hơn cũng không bắt được họ.
   2. Bốn luật hình học hiệu quả với cả hai bộ ngưỡng (+0.14 đến +0.16 F1).
   3. **Domain shift:** cả ngưỡng chọn trên ga ngầm lẫn model học được (YOLO11n-seg) đều kém hơn khi chuyển sang ga ngoài trời. v2 thấp hơn v1 0.037 hoàn toàn vì lý do này.
-  4. Val phải cùng miền và đủ khó: khi dùng ga khó làm val, quy trình tự chọn lại ngưỡng chỉnh tay của v1.
+  4. **Cổ điển hay học được tuỳ vào ga:** bộ dò học được thắng ở cả 4 ga ngầm Moscow (cùng miền với dữ liệu train), bộ dò cổ điển thắng ở cả 2 ga ngoài trời (mục 7.7).
+  5. Val phải cùng miền và đủ khó: khi dùng ga khó làm val, quy trình tự chọn lại ngưỡng chỉnh tay của v1.
 
 ---
 
@@ -344,6 +345,49 @@ Vai trò của từng thành phần giống hệt ở v1: R tăng precision, F t
 - **Trên Fels, mắt cá (thiếu thì dùng box) hơn +0.025 F1**, khoảng tin cậy không chứa 0: khoảng một nửa nhờ pose tìm thêm người, một nửa nhờ vị trí mắt cá chính xác hơn. Vì là kết quả test nên chỉ được ghi nhận như một hướng phát triển.
 - Khi đã loại được bóng phản chiếu và dò vạch tốt hơn, sai số vị trí bàn chân mới trở thành nguồn lỗi đáng kể; điều này giải thích vì sao kết luận khác với giai đoạn đầu.
 
+### 7.7. Cổ điển hay học được? So sánh theo từng ga
+
+**Câu hỏi:** giữa bộ dò vạch cổ điển (chọn ngưỡng bằng dữ liệu hoặc chỉnh tay) và bộ dò vạch học được (YOLO11n-seg train trên danger_zone), cách nào cho kết quả cao hơn, và câu trả lời có thay đổi theo từng ga không?
+
+Độ đo: `success@τ` (L và E đều lệch không quá 2.5% bề rộng ảnh), tính riêng cho từng ga.
+
+| Bộ dữ liệu | Ga | Loại ranh giới | Số ảnh | (a) Cổ điển, ngưỡng chọn bằng dữ liệu | (b) Cổ điển, ngưỡng chỉnh tay | (c) Học được (YOLO11n-seg) | Tốt nhất |
+|---|---|---|---|---|---|---|---|
+| danger_zone val | Kievskaya | đổi màu đá | 28 | 0.321 | 0.214 | **0.357** | (c), sát nút |
+| danger_zone val | Sretensky_boulevard | sơn vàng | 27 | 0.444 | 0.370 | **1.000** | (c) |
+| danger_zone test | Avtozavodskaya | sơn vàng | 25 | 0.000 | 0.000 | **1.000** | (c) |
+| danger_zone test | Teatralnaya | dải sáng / dải tối | 33 | 0.000 | 0.000 | **0.697** | (c) |
+| RailEye3D val | Stockerau | sơn trắng | 37 | 0.811 | **0.946** | 0.000 | (b) |
+| RailEye3D test | Fels | sơn vàng | 273 | 0.487 | **0.601** | 0.000 | (b) |
+
+**Dò vạch trên danger_zone theo đúng quy trình train / val / test** (chia theo ga; số ảnh dò đúng / số ảnh có nhãn tin cậy):
+
+| Phần | Số ga | (a) Cổ điển, ngưỡng chọn bằng dữ liệu | (b) Cổ điển, ngưỡng chỉnh tay | (c) Học được (YOLO11n-seg) |
+|---|---|---|---|---|
+| Train | 10 | 0.345 (116/336) | 0.286 (96/336) | 0.988 (332/336) |
+| Val | 2 | 0.382 (21/55) | 0.291 (16/55) | 0.673 (37/55) |
+| **Test** | **2** | **0.000 (0/58)** | **0.000 (0/58)** | **0.828 (48/58)** |
+
+- Số liệu train chỉ để tham khảo: (c) được train trên các ga này, còn (a) được giữ vào top 5 dựa trên chúng.
+- **Trên 2 ga test chưa dùng để chọn gì, bộ dò học được dò đúng 83% ảnh, bộ dò cổ điển không dò đúng ảnh nào.** Bộ dò cổ điển cũng chỉ đạt 29–38% ngay trên train và val: ở ga ngầm, nó yếu ở mọi phần dữ liệu, không riêng tập test.
+- Bộ dò học được giảm từ 0.988 (train) xuống 0.673–0.828 (val/test) nhưng vẫn cao, nghĩa là nó tổng quát tốt sang **ga ngầm mới**. Sang ga ngoài trời thì nó thất bại hoàn toàn (bảng theo ga ở trên).
+
+| F1 phát hiện vi phạm (YOLO11m + R + F + P + H) | (a) | (b) | (c) |
+|---|---|---|---|
+| Stockerau | 0.963 | 0.963 | 0.950 |
+| Fels | 0.752 | **0.788** | 0.764 |
+
+- **Không có cách nào tốt nhất ở mọi ga.**
+  - Ở **ga ngầm Moscow** (cùng miền với dữ liệu train), bộ dò học được thắng ở cả 4 ga, gồm hai ga test chưa dùng để chọn gì: 1.000 và 0.697, trong khi bộ dò cổ điển gần như không dò đúng ảnh nào.
+  - Ở **ga ngoài trời RailEye3D**, bộ dò học được không dò đúng frame nào; bộ dò cổ điển thắng.
+- **Vì sao bộ dò cổ điển thua ở Moscow:** nó tìm vạch theo màu sơn và cạnh thẳng dài. Ở ga ngầm, ranh giới có khi là dải tối hoặc đổi màu đá; ảnh quay bằng điện thoại cầm tay nên góc nhìn và bố cục thay đổi theo từng video. Ngay cả ở Avtozavodskaya (sơn vàng), bộ dò cổ điển bỏ cuộc ở 80–88% ảnh.
+- **Vì sao bộ dò học được thua ở RailEye3D:** nó chỉ học từ ga ngầm. Ở ga ngoài trời, camera gắn trên thân tàu nhìn dọc sân ga, và mask của nó rơi vào khe tối giữa mép sân ga và thân tàu (mục 7.2).
+- **Giữa hai bộ ngưỡng cổ điển:** ngưỡng chọn trên Moscow thắng ở hai ga val Moscow (nơi nó được chọn), nhưng ngưỡng chỉnh tay thắng ở cả hai ga ngoài trời.
+- **F1 phát hiện vi phạm chênh ít hơn độ chính xác của vạch,** nhờ luật F: khi không tìm được vạch đầy đủ, hệ thống vẫn dò riêng L để phán. Ví dụ với (c), gần như mọi frame của RailEye3D đều đi qua F (Fels: chỉ 8/273 frame có vùng từ mask), nên F1 0.764 thực chất là F1 của luật F.
+- **Trả lời câu hỏi:** cách nào cho kết quả cao hơn **tuỳ vào ga**, cụ thể là ga đó có giống dữ liệu dùng để train hoặc chọn tham số hay không. Muốn chọn đúng cho một loại ga, cần một tập val **cùng loại ga** đó. Đây cũng là lý do hệ thống cuối dùng bộ dò cổ điển: dữ liệu học được duy nhất (Moscow) khác miền với ga đích (ngoài trời).
+
+*Các bảng này chỉ để báo cáo, không dùng để chọn hay đổi cấu hình (khai báo trước trong `DECISIONS.txt`). Hai ga test Moscow được dùng lần đầu ở đây. Ngưỡng chỉnh tay (b) được đặt khi viết bộ dò vạch, có xem một số ảnh Moscow (trong đó có Kievskaya), nên (b) trên Moscow có thể lạc quan. Bảng theo ga không gồm ga train của danger_zone vì (c) đã được train trên đó. Code: [station_compare.py](../railguard/station_compare.py).*
+
 ## 8. So sánh v1 và v2
 
 | | v1 (phát triển) | v2 (kiểm chứng) |
@@ -447,7 +491,7 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 1. **Chỉ có hai ga RailEye3D có ảnh.** Kết luận end-to-end chỉ đại diện cho hai cảnh.
 2. **Fels không hoàn toàn mù:** nó đã được xem khi thiết kế R/F/P/H. Ở v2 không tham số nào được chọn trên Fels, nhưng phần thiết kế vẫn chịu ảnh hưởng.
 3. **Stockerau nhỏ và dễ** (41 người vi phạm), nên nhiều lựa chọn được quyết định bởi quy tắc hoà.
-4. **danger_zone khác miền** (ga ngầm, camera cầm tay); nhãn vạch là nhãn suy ra từ polygon. Một số ảnh Moscow đã được dùng khi viết bộ dò vạch, nên chưa báo cáo kết quả trên 2 ga test Moscow.
+4. **danger_zone khác miền** (ga ngầm, camera cầm tay); nhãn vạch là nhãn suy ra từ polygon. Một số ảnh Moscow đã được dùng khi viết bộ dò vạch, nên kết quả của ngưỡng chỉnh tay trên Moscow (mục 7.7) có thể lạc quan.
 5. **Bước chọn lại ở v2 chỉ áp dụng cho tham số số.** Cấu trúc các luật của bộ dò vạch vẫn do người viết thiết kế trên vài ảnh.
 6. **Nhãn vạch do một người gán;** chưa đo sai số giữa hai lần gán.
 7. **Trần 0.934:** 48 người đứng sát vạch được nhãn tính là vi phạm. Quy ước của nhãn chưa xác định được, và chọn dung sai trên test sẽ là rò rỉ dữ liệu.
@@ -527,6 +571,7 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 .\.venv\Scripts\python.exe -m railguard g4 --jobs 12
 .\.venv\Scripts\python.exe -m railguard g5-swap --jobs 12
 .\.venv\Scripts\python.exe -m railguard.footpoint_eval   # mục 7.6: tâm đáy box hay mắt cá
+.\.venv\Scripts\python.exe -m railguard.station_compare  # mục 7.7: cổ điển hay học được, theo từng ga
 
 # hình trong báo cáo (cần dữ liệu RailEye3D và outputs/ trên máy)
 .\.venv\Scripts\python.exe scripts/make_report_figures.py

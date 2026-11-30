@@ -188,6 +188,7 @@ Quy luật giống nhau ở cả v1 và v2: **R tăng precision, F tăng recall,
 - Trên ga test Moscow: `success@τ` **0.83**, tốt hơn hẳn M2 cổ điển (khoảng 0.35).
 - Trên Stockerau: **0/37 frame**. Model không nhận ra vạch ở ga ngoài trời.
 - → **Học trong một miền không chuyển được sang miền khác.** M2 cổ điển (dựa trên màu sơn) vẫn chạy được, chỉ cần chọn ngưỡng trên dữ liệu cùng miền.
+- **So sánh theo từng ga** (BAO_CAO mục 7.7): bộ dò học được thắng ở cả 4 ga ngầm Moscow, bộ dò cổ điển thắng ở cả 2 ga ngoài trời. Câu trả lời cho "cách nào tốt hơn" là **tuỳ ga**: ga đó có giống dữ liệu dùng để train hoặc chọn tham số hay không.
 
 ### 7.6. Đổi chiều (G5)
 
