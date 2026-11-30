@@ -36,9 +36,41 @@
 
 Camera gắn trên tàu, nên mỗi lần dừng ở một ga là một cảnh mới, và hệ thống phải phán đúng ngay từ frame đầu tiên, không có thời gian hiệu chỉnh. Do đó vạch phải được dò tự động trên từng ảnh, và không được dùng thông tin của các frame trước.
 
-## 2. Dữ liệu
+## 2. Các công trình liên quan
 
-### 2.1. RailEye3D: phát hiện vi phạm
+### 2.1. Giám sát sân ga và hiểu cảnh đường sắt
+
+- **RailEye3D** [1] giới thiệu bộ dữ liệu từ camera RGB-D gắn trên tàu, quay tại các sân ga ở Áo, với nhãn người và thuộc tính "vượt vạch an toàn" (`beyond_safety_line`). Đồ án dùng nhãn người và thuộc tính này để chấm điểm, nhưng **chỉ dùng ảnh RGB** và **không dùng chiều sâu**.
+- **RailSem19** [2] là bộ dữ liệu phân đoạn ngữ nghĩa cảnh đường sắt nhìn từ buồng lái. Bộ này có nhãn đường ray và nhiều lớp hạ tầng, nhưng không có vạch an toàn trên sân ga và không nhìn từ thân tàu.
+- Cả hai bộ đều **không có toạ độ vạch an toàn**. Vì vậy đồ án tự gán nhãn L/E để đo trực tiếp chất lượng bộ dò vạch (mục 3.2).
+
+### 2.2. Dò cạnh, đường thẳng và vạch kẻ
+
+- **Canny** [3] cho bản đồ cạnh mảnh nhờ lọc Gauss, ngưỡng kép và nối cạnh (hysteresis). Đây là bước đầu của bộ dò vạch.
+- **Biến đổi Hough** [4] chuyển việc tìm đường thẳng thành bỏ phiếu trong không gian tham số. OpenCV hiện thực bản xác suất (Progressive Probabilistic Hough Transform [5]) trả về các đoạn thẳng; hai tham số "ngưỡng phiếu" và "độ dài tối thiểu" chính là hai tham số được chọn lại ở v2.
+- **RANSAC** [6] khớp mô hình bền vững với điểm ngoại lai. Đồ án dùng RANSAC để khớp đường thẳng từ các điểm cạnh, và để suy ra L/E từ polygon của danger_zone.
+- **Dò vạch kẻ đường** trên ô tô [7] cũng theo chuỗi lọc theo màu và hướng, rồi khớp đường bằng Hough/RANSAC. Bài toán của đồ án gần với hướng này, nhưng khác ở hai điểm: camera nhìn dọc sân ga từ thân tàu, và vạch thường bị người che.
+- **Điểm tụ và phối cảnh** [16]: các đường song song trên mặt đất (vạch sơn, mép sân ga) hội tụ về cùng một điểm tụ. Bộ dò vạch dùng ràng buộc này để chọn cặp (L, E).
+- **Không gian màu HSV/LAB** [18] tách màu sơn khỏi độ sáng, nên mặt nạ màu ít nhạy với bóng râm hơn so với RGB.
+
+### 2.3. Phát hiện người và ước lượng tư thế
+
+- **YOLO** [8] phát hiện vật thể một bước, nhanh. Đồ án dùng **YOLO11** [9] của Ultralytics với trọng số huấn luyện sẵn trên **COCO** [10] (lớp `person`), không huấn luyện lại.
+- **YOLO-Pose** [11] dự đoán thêm keypoint (gồm mắt cá chân) trong cùng một lần chạy. Đồ án dùng YOLO11-Pose để so sánh điểm chân bằng mắt cá với tâm đáy box (mục 7.6).
+- **Hình học vật thể trong phối cảnh** [17]: chiều cao ảnh của một người tỉ lệ với khoảng cách tới camera ở cùng vị trí trên mặt đất. Đây là cơ sở của luật **H**: khoảng cách L→E tại chân một người tỉ lệ với chiều cao box của người đó.
+
+### 2.4. Domain shift và đánh giá
+
+- **Dataset bias** [12]: mô hình học trên một bộ dữ liệu thường giảm mạnh khi chuyển sang bộ khác. Đồ án gặp đúng hiện tượng này khi dùng dữ liệu ga ngầm Moscow (mục 7.2, 9.2).
+- **Bootstrap theo khối** [13] ước lượng khoảng tin cậy cho dữ liệu có tương quan theo thời gian, như các frame liền nhau trong video.
+
+### 2.5. Vị trí của đồ án
+
+Đồ án **không đề xuất mô hình mới**. Đồ án kết hợp các kỹ thuật kinh điển trên (Canny, Hough, RANSAC, mặt nạ màu, điểm tụ) với detector có sẵn, rồi bổ sung **bốn luật hình học chỉ dùng một ảnh** (R, F, P, H) nhắm vào các lỗi đo được trên dữ liệu thật: bóng phản chiếu trên thân tàu, mép sân ga bị che, và viền người bị nhầm thành vạch. Phần đóng góp chính nằm ở **thiết kế thực nghiệm**: tự gán nhãn vạch để tách lỗi theo module, và protocol train/val/test có khai báo trước cho bộ dò vạch.
+
+## 3. Dữ liệu
+
+### 3.1. RailEye3D: phát hiện vi phạm
 
 | | Stockerau (val) | Fels (test) |
 |---|---|---|
@@ -46,10 +78,16 @@ Camera gắn trên tàu, nên mỗi lần dừng ở một ga là một cảnh m
 | Người / người vi phạm | 252 / 41 (16%) | 1039 / 385 (37%) |
 | Đặc điểm | Người đứng xa mép, mép sân ga ít bị che | Khách chen sát cửa tàu, mép sân ga thường bị che |
 
-- **Nguồn:** repo chính thức `raileye3d/raileye3d_dataset` (nhãn người và thuộc tính `beyond_safety_line`); ảnh do tác giả dataset cấp theo giấy phép phi thương mại.
+- **Nguồn:** RailEye3D [1], repo chính thức `raileye3d/raileye3d_dataset` (nhãn người và thuộc tính `beyond_safety_line`); ảnh do tác giả dataset cấp theo giấy phép phi thương mại.
 - **Chia theo ga**, nên không có frame nào của cùng một video nằm ở hai tập.
 
-### 2.2. Nhãn vạch do nhóm tự gán
+![Hình 1](figures/raileye3d/stations.jpg)
+
+*Hình 1. Một frame của mỗi ga, với nhãn vạch tự gán (vàng: L_safe, cam: L_track, xanh: E) và nhãn người (đỏ: vượt vạch, xanh lá: an toàn). Ở Stockerau người đứng xa mép; ở Fels khách chen sát cửa tàu và che mép sân ga.*
+
+> Hình 1, 3, 5 tạo từ ảnh RailEye3D bằng `python scripts/make_report_figures.py`. Ảnh RailEye3D có giấy phép phi thương mại và không được chia sẻ lại, nên các hình này nằm trong `docs/figures/raileye3d/` và không được commit; chạy script trên máy có dữ liệu để tạo lại.
+
+### 3.2. Nhãn vạch do nhóm tự gán
 
 RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ web `railguard label-lines`.
 - Mỗi frame có ba đường: `L_safe` (mép vạch sơn phía sân ga), `L_track` (mép vạch phía đường ray) và `E` (mép sân ga).
@@ -57,7 +95,7 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 - Nhãn được **chốt bằng SHA-256** trước mọi lượt đánh giá.
 - Bộ nhãn này chỉ dùng để **chọn trên val** và **chẩn đoán trên test** (đo sai số bộ dò vạch, tách lỗi theo module), không dùng để train.
 
-### 2.3. danger_zone: chọn ngưỡng bộ dò vạch ở v2
+### 3.3. danger_zone: chọn ngưỡng bộ dò vạch ở v2
 
 | | Train | Val | Test (chưa dùng) |
 |---|---|---|---|
@@ -65,11 +103,15 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 | Ảnh (ảnh nhãn tin cậy) | 445 (336) | 80 (55) | 115 (58) |
 | Loại ranh giới (ảnh tin cậy) | vàng 143, trắng 72, dải tối 121 | vàng 27, đổi màu đá 28 | vàng 25, trắng 22, dải tối 11 |
 
-- **Nguồn:** Roboflow "Metro Detection" (giấy phép CC BY 4.0). Ảnh 720×1280 cắt từ 17 video quay bằng điện thoại.
+- **Nguồn:** Roboflow Universe, bộ "Metro Detection" [14] (giấy phép CC BY 4.0). Ảnh 720×1280 cắt từ 17 video quay bằng điện thoại.
 - **Nhãn gốc** là polygon vùng nguy hiểm; L và E được fit từ hai cạnh dài của polygon.
 - **Quy ước khác RailEye3D:** polygon dừng ở **mép phía đường ray** của dải sơn. Khi chấm trên danger_zone, bộ dò vạch báo mép này; trên RailEye3D, nó báo mép phía sân ga.
 
-### 2.4. Vai trò của từng tập
+![Hình 2](figures/danger_zone_examples.jpg)
+
+*Hình 2. Ba loại ranh giới trong danger_zone (sơn vàng, dải sáng, dải tối) với L và E suy ra từ polygon. Ga ngầm, camera cầm tay: khác hẳn góc nhìn của RailEye3D.*
+
+### 3.4. Vai trò của từng tập
 
 | | v1: giai đoạn phát triển | v2: kiểm chứng |
 |---|---|---|
@@ -77,11 +119,11 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 | Phương pháp dò vạch, detector, R/F/P/H | Chọn trên Stockerau | Chọn trên Stockerau |
 | Test | Fels, đã xem khi thiết kế ("dev-test") | Fels, **chạy một lần** sau khi khoá code |
 
-**Không có rò rỉ dữ liệu:** mọi tập chia theo ga, và ở v2 không tham số nào được chọn trên Fels. Hạn chế đã biết: Fels đã được xem khi phân tích lỗi để thiết kế các luật R/F/P/H (mục 11).
+**Không có rò rỉ dữ liệu:** mọi tập chia theo ga, và ở v2 không tham số nào được chọn trên Fels. Hạn chế đã biết: Fels đã được xem khi phân tích lỗi để thiết kế các luật R/F/P/H (mục 12).
 
-## 3. Phương pháp
+## 4. Phương pháp
 
-### 3.1. Pipeline
+### 4.1. Pipeline
 
 ```
 Ảnh ─► YOLO11m: box người
@@ -98,30 +140,34 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 
 **L** là vạch an toàn (mép phía sân ga của dải sơn), **E** là mép sân ga. Chân của mỗi người lấy ở tâm cạnh đáy của box.
 
-### 3.2. Các thành phần
+![Hình 3](figures/raileye3d/pipeline_steps.jpg)
+
+*Hình 3. Pipeline cuối v2 trên Fels frame 4065. (a) Ảnh đầu vào. (b) YOLO11m tìm 4 box (gồm 1 bóng phản chiếu trên thân tàu); bộ dò vạch tìm L (vàng) và E (xanh). (c) R loại box có chân nằm bên kia E (khung xám nét đứt); 2 người vượt vạch được phán DANGER (đỏ), người còn lại SAFE (xanh lá).*
+
+### 4.2. Các thành phần
 
 | Thành phần | Cách làm | Vì sao cần |
 |---|---|---|
-| **Bộ dò vạch** | Mặt nạ màu HSV/LAB tách vạch sơn vàng/trắng; Canny lấy cạnh; Hough hoặc RANSAC tìm đoạn thẳng; chọn cặp (L, E) hội tụ về cùng điểm tụ và có bằng chứng ở hai phía | Dataset không có toạ độ vạch, và mỗi ga là một cảnh mới |
-| **YOLO11** | Phát hiện người, pretrained trên COCO, không train lại; `conf` 0.50 và kích thước ảnh 1280 chọn trên val ([RESULTS_PHASE1.md](RESULTS_PHASE1.md)) | |
+| **Bộ dò vạch** | Mặt nạ màu HSV/LAB [18] tách vạch sơn vàng/trắng; Canny [3] lấy cạnh; Hough [4, 5] hoặc RANSAC [6] tìm đoạn thẳng; chọn cặp (L, E) hội tụ về cùng điểm tụ [16] và có bằng chứng ở hai phía; hiện thực bằng OpenCV [15] | Dataset không có toạ độ vạch, và mỗi ga là một cảnh mới |
+| **YOLO11** [9] | Phát hiện người, pretrained trên COCO [10], không train lại; `conf` 0.50 và kích thước ảnh 1280 chọn trên val ([RESULTS_PHASE1.md](RESULTS_PHASE1.md)) | |
 | **R** (lọc phản chiếu) | Loại box có chân nằm bên kia E quá 0.5 × bề rộng box | Thân tàu bằng thép phản chiếu hành khách, và YOLO phát hiện cả bóng phản chiếu |
 | **F** (chỉ có L) | Khi không tìm được E, tìm riêng L (đường có sơn phía đường ray và không có sơn phía sân ga), thay E bằng biên ảnh để vẫn phán được "vượt L" | Ở frame đông người, khách đứng sát cửa tàu che mất mép sân ga |
 | **P** (che người) | Xoá điểm cạnh nằm trong box người trước bước Hough | Viền người bị nhầm thành vạch |
-| **H** (E theo chiều cao) | Khi chỉ có L, ước lượng E tại chân mỗi người bằng L + κ × chiều cao box (κ = 0.507, trung vị trên nhãn val), rồi áp luật R | Do phối cảnh, khoảng cách L→E tỉ lệ với chiều cao người đứng ở cùng độ sâu (trên val: 0.51 × chiều cao, ổn định hơn nhiều so với bề rộng) |
+| **H** (E theo chiều cao) | Khi chỉ có L, ước lượng E tại chân mỗi người bằng L + κ × chiều cao box (κ = 0.507, trung vị trên nhãn val), rồi áp luật R | Do phối cảnh [17], khoảng cách L→E tỉ lệ với chiều cao người đứng ở cùng độ sâu (trên val: 0.51 × chiều cao, ổn định hơn nhiều so với bề rộng) |
 | **Bộ dò vạch học được** (đối chứng, v2) | Fine-tune YOLO11n-seg tô vùng nguy hiểm trên danger_zone, rồi fit hai cạnh mask thành L và E bằng RANSAC | So sánh cổ điển với học được |
 
-## 4. Thiết lập thực nghiệm
+## 5. Thiết lập thực nghiệm
 
-### 4.1. Độ đo
+### 5.1. Độ đo
 
 | Độ đo | Ý nghĩa | Vì sao chọn |
 |---|---|---|
 | **F1 theo người** (chính) | Precision và recall của việc phán DANGER, tính cho từng người. Người bị detector bỏ sót hoặc ở frame không có vạch tính là bỏ sót | Dữ liệu mất cân bằng (16–37% người vi phạm), nên không dùng accuracy |
 | F1 theo frame | "Frame này có cần cảnh báo không?" (frame UNKNOWN không tính) | Gần với cách hệ thống được dùng thực tế |
 | `success@τ` của bộ dò vạch | Tỉ lệ frame mà cả L và E lệch tối đa không quá τ so với nhãn; bỏ cuộc tính là sai. v1 dùng τ = 25 px; v2 dùng τ = 2.5% bề rộng ảnh (27.2 px trên RailEye3D) | Đo trực tiếp chất lượng dò vạch; v2 dùng ngưỡng theo tỉ lệ để so được hai bộ dữ liệu |
-| Khoảng tin cậy 95% | Bootstrap theo khối 10 frame liên tiếp (2000 lần), so sánh cặp trên cùng frame | Các frame liền nhau trong video có tương quan |
+| Khoảng tin cậy 95% | Bootstrap theo khối [13] 10 frame liên tiếp (2000 lần), so sánh cặp trên cùng frame | Các frame liền nhau trong video có tương quan |
 
-### 4.2. Quy trình
+### 5.2. Quy trình
 
 **v1 (giai đoạn phát triển):**
 1. Đánh giá 7 phương pháp dò vạch bằng nhãn tự gán.
@@ -142,24 +188,24 @@ Mọi lựa chọn đều dựa trên Stockerau, theo quy tắc ghi trước khi
 | 5 | Phân tích lỗi (không thay đổi phương pháp nữa) | Fels |
 | 6 | Lặp lại bước 1 (phần val), 3, 4 với val Fels và test Stockerau | Đổi chiều |
 
-### 4.3. Tham số cuối
+### 5.3. Tham số cuối
 
 | Thành phần | v1 | v2 |
 |---|---|---|
 | Bộ dò vạch | `hsv_canny_hough`; Canny 65/145 (ảnh xám), 35/110 (mặt nạ màu); Hough ngưỡng phiếu = cạnh ngắn/16, độ dài tối thiểu 0.10 × cạnh ngắn (chỉnh tay) | `lab_hough_ransac`; Canny ×1.4; Hough ngưỡng phiếu = cạnh ngắn/12, độ dài tối thiểu 0.13 × cạnh ngắn (chọn bằng dữ liệu) |
 | Detector | YOLO11m, `conf` 0.50, imgsz 1280, NMS IoU 0.7 | như v1 |
 | R / H | biên 0.5 × bề rộng (cố định từ trước) / κ = 0.507 (từ val) | như v1 |
-| YOLO11n-seg (đối chứng) | — | tối đa 100 epoch (dừng sớm ở 72, tốt nhất ở epoch 42), imgsz 640, batch 16, optimizer `auto`, augmentation mặc định; `conf` 0.25 |
+| YOLO11n-seg (đối chứng) | — | Khởi tạo từ `yolo11n-seg.pt` (COCO); tối đa 100 epoch, dừng sớm (patience 30) ở epoch 72, tốt nhất ở epoch 42; imgsz 640, batch 16. Optimizer: `auto` của Ultralytics chọn **AdamW**, lr 0.002, momentum 0.9, weight decay 5e-4, warmup 3 epoch, lr giảm tuyến tính về 1% (lrf 0.01). Loss: CIoU + DFL cho box, BCE cho mask và lớp. Augmentation: mosaic (tắt 10 epoch cuối), lật ngang 0.5, HSV (0.015/0.7/0.4), tịnh tiến 0.1, scale 0.5, random erasing 0.4. Suy luận với `conf` 0.25 |
 
-### 4.4. Môi trường
+### 5.4. Môi trường
 
 Windows 11, Intel Core i7-12650H, Python 3.11.7, ultralytics 8.4.215, OpenCV 4.14.0. Mọi số liệu trên RailEye3D chạy trên CPU (PyTorch 2.15). Riêng việc train YOLO11n-seg chạy trên GPU RTX 4050 (PyTorch 2.14.1 + CUDA 13.0, 17 phút).
 
-## 5. Kết quả giai đoạn phát triển (v1)
+## 6. Kết quả giai đoạn phát triển (v1)
 
 > Số liệu trên Fels ở mục này là "dev-test": Fels đã được xem khi thiết kế các thành phần.
 
-### 5.1. Đánh giá bộ dò vạch bằng nhãn tự gán
+### 6.1. Đánh giá bộ dò vạch bằng nhãn tự gán
 
 | Phương pháp | Val: bỏ cuộc | Val: ≤ 25 px | Test: bỏ cuộc | Test: ≤ 25 px | Test: IoU vùng |
 |---|---|---|---|---|---|
@@ -172,7 +218,7 @@ Windows 11, Intel Core i7-12650H, Python 3.11.7, ultralytics 8.4.215, OpenCV 4.1
 - **Bộ dò vạch hoặc rất chính xác, hoặc hỏng hẳn.** Khi dò được, sai số trung vị chỉ 1–2 px; khi hỏng thì lệch hàng trăm pixel hoặc bỏ cuộc.
 - **Hỏng khi đông người:** ở frame từ 6 người trở lên, tỉ lệ bỏ cuộc là 29% (so với 3% ở frame 0–2 người). Hai kiểu hỏng: E bị kéo chéo theo viền người đứng hoặc quỳ sát cửa tàu, và bỏ cuộc khi có người đứng ngay trên mép.
 
-### 5.2. Lỗi nằm ở module nào (bảng 2×2, test, YOLO11n)
+### 6.2. Lỗi nằm ở module nào (bảng 2×2, test, YOLO11n)
 
 | | Vạch gán tay | Vạch tự dò |
 |---|---|---|
@@ -182,7 +228,7 @@ Windows 11, Intel Core i7-12650H, Python 3.11.7, ultralytics 8.4.215, OpenCV 4.1
 - **Detector làm mất 0.17–0.19 F1**, gấp 2–4 lần phần mất do bộ dò vạch (0.05–0.12).
 - **Trần của bài toán là 0.934:** ngay cả khi box và vạch đều đúng, 48 người vi phạm vẫn bị phán SAFE. Họ đứng sát vạch, và đây là vấn đề quy ước của nhãn chứ không phải lỗi phương pháp.
 
-### 5.3. Ablation các thành phần (test)
+### 6.3. Ablation các thành phần (test)
 
 | Cấu hình | F1 | Precision | Recall | FP |
 |---|---|---|---|---|
@@ -199,7 +245,7 @@ Windows 11, Intel Core i7-12650H, Python 3.11.7, ultralytics 8.4.215, OpenCV 4.1
 - **H** loại 29/32 bóng phản chiếu còn lại trong frame chỉ có L, không mất TP nào: +0.034 F1 (khoảng tin cậy 95%: +0.021 đến +0.049). Kết quả gần như không đổi khi κ thay đổi trong khoảng 0.40–0.60.
 - **Cuối v1 so với gốc:** +0.140 (+0.105 đến +0.173). Theo frame: precision 1.000, recall 0.917.
 
-### 5.4. Detector lớn hơn: kết quả âm
+### 6.4. Detector lớn hơn: kết quả âm
 
 | Detector | Recall của detector (test) | Box thừa | F1 cuối |
 |---|---|---|---|
@@ -217,9 +263,9 @@ Từ YOLO11m lên x, detector không bắt thêm người nào, chỉ bắt thê
 
 YOLO11m và YOLO11x bỏ sót **65 người trùng nhau**. Tăng cỡ model không thay đổi được điều này.
 
-## 6. Kết quả protocol kiểm chứng (v2)
+## 7. Kết quả protocol kiểm chứng (v2)
 
-### 6.1. Chọn ngưỡng bộ dò vạch trên danger_zone
+### 7.1. Chọn ngưỡng bộ dò vạch trên danger_zone
 
 | Tổ hợp | Train | Moscow val | Stockerau | Điểm val |
 |---|---|---|---|---|
@@ -230,7 +276,7 @@ YOLO11m và YOLO11x bỏ sót **65 người trùng nhau**. Tăng cỡ model khô
 - **Trên Moscow, mọi tổ hợp đều yếu** (tốt nhất 35%). Bộ dò vạch tìm vạch theo màu sơn, nên gần như không làm được với ranh giới dải tối (khoảng 2%).
 - Cả 5 tổ hợp đứng đầu đều dùng ngưỡng Canny cao hơn mặc định. Tổ hợp được chọn thắng sát nút (chênh khoảng một ảnh).
 
-### 6.2. Bộ dò vạch học được (YOLO11n-seg)
+### 7.2. Bộ dò vạch học được (YOLO11n-seg)
 
 | | Moscow val | Moscow test | Stockerau |
 |---|---|---|---|
@@ -241,7 +287,7 @@ YOLO11m và YOLO11x bỏ sót **65 người trùng nhau**. Tăng cỡ model khô
 - **Sang ga ngoài trời, nó không dò được vạch ở frame nào** trong 37 frame Stockerau. Mask chỉ có độ tin cậy 0.10–0.31 và nằm ở khe tối giữa mép sân ga và thân tàu.
 - Bước chuyển từ mask ra vạch đã được kiểm tra riêng (mask đúng → 99–100%), nên đây là **domain shift của model**.
 
-### 6.3. Chọn cấu hình trên Stockerau
+### 7.3. Chọn cấu hình trên Stockerau
 
 | Ứng viên bộ dò vạch | F1 Stockerau | TP / FP / FN |
 |---|---|---|
@@ -251,7 +297,7 @@ YOLO11m và YOLO11x bỏ sót **65 người trùng nhau**. Tăng cỡ model khô
 
 (a) và (b) hoà, nên chọn (a) theo quy tắc đã khai báo (ưu tiên lựa chọn dựa trên nhiều dữ liệu hơn). **Stockerau không phân biệt được hai bộ ngưỡng.** Ablation giữ cấu trúc YOLO11m + R + F + P + H.
 
-### 6.4. Kết quả test trên Fels (chạy một lần)
+### 7.4. Kết quả test trên Fels (chạy một lần)
 
 | Cấu hình | Precision | Recall | **F1** | TP / FP / FN |
 |---|---|---|---|---|
@@ -267,7 +313,7 @@ YOLO11m và YOLO11x bỏ sót **65 người trùng nhau**. Tăng cỡ model khô
 
 Theo frame: precision 1.000, recall 0.895, F1 0.945; 16/273 frame UNKNOWN (hệ thống không bao giờ mặc định là SAFE).
 
-### 6.5. Ablation trên Fels (bộ dò vạch v2)
+### 7.5. Ablation trên Fels (bộ dò vạch v2)
 
 | Cấu hình | F1 | Precision | Recall | FP | Frame không có vạch |
 |---|---|---|---|---|---|
@@ -279,7 +325,11 @@ Theo frame: precision 1.000, recall 0.895, F1 0.945; 16/273 frame UNKNOWN (hệ 
 
 Vai trò của từng thành phần giống hệt ở v1: R tăng precision, F tăng recall, H loại bóng phản chiếu khi chỉ có L, P giúp tìm vạch ở thêm frame khi đi cùng F.
 
-### 6.6. Điểm chân: tâm đáy box hay mắt cá
+![Hình 4](figures/ablation_f1.png)
+
+*Hình 4. F1 trên Fels khi lần lượt thêm từng luật, với hai bộ ngưỡng bộ dò vạch (số liệu mục 6.3 và bảng trên). Hai đường đi song song: các luật có tác dụng như nhau với cả hai bộ ngưỡng, khoảng cách giữa hai cột đến từ bộ dò vạch.*
+
+### 7.6. Điểm chân: tâm đáy box hay mắt cá
 
 Ở giai đoạn đầu (YOLO11n, chưa có R/F/P/H), lấy điểm chân bằng mắt cá (YOLO-Pose) không hơn tâm đáy box (Fels 0.693 so với 0.694). Phép so sánh được chạy lại trên **pipeline cuối v2** với YOLO11m-Pose, theo quy tắc khai báo trước: chọn theo F1 trên Stockerau, hoà thì giữ tâm đáy box.
 
@@ -294,7 +344,7 @@ Vai trò của từng thành phần giống hệt ở v1: R tăng precision, F t
 - **Trên Fels, mắt cá (thiếu thì dùng box) hơn +0.025 F1**, khoảng tin cậy không chứa 0: khoảng một nửa nhờ pose tìm thêm người, một nửa nhờ vị trí mắt cá chính xác hơn. Vì là kết quả test nên chỉ được ghi nhận như một hướng phát triển.
 - Khi đã loại được bóng phản chiếu và dò vạch tốt hơn, sai số vị trí bàn chân mới trở thành nguồn lỗi đáng kể; điều này giải thích vì sao kết luận khác với giai đoạn đầu.
 
-## 7. So sánh v1 và v2
+## 8. So sánh v1 và v2
 
 | | v1 (phát triển) | v2 (kiểm chứng) |
 |---|---|---|
@@ -306,16 +356,16 @@ Vai trò của từng thành phần giống hệt ở v1: R tăng precision, F t
 | Bộ dò vạch trên Fels: dò đúng / bỏ cuộc | 0.601 / 8.4% | 0.487 / 14.7% |
 | Độ tin cậy của con số | **Lạc quan** (Fels đã xem khi phát triển) | **Trung thực** (khoá code, chấm một lần) |
 
-- **v2 thấp hơn v1 0.037** (khoảng tin cậy 95%: −0.073 đến −0.004). Hai cấu hình giống hệt nhau, chỉ khác ngưỡng bộ dò vạch, nên toàn bộ mức chênh đến từ bộ dò vạch (mục 8).
+- **v2 thấp hơn v1 0.037** (khoảng tin cậy 95%: −0.073 đến −0.004). Hai cấu hình giống hệt nhau, chỉ khác ngưỡng bộ dò vạch, nên toàn bộ mức chênh đến từ bộ dò vạch (mục 9).
 - **Cách đọc đúng:**
   - 0.752 là kết quả test chính thức;
   - 0.788 cho thấy ngưỡng chỉnh tay hợp với ga ngoài trời hơn, nhưng con số này lạc quan vì Fels đã được xem.
 
   Không được đổi lại sang ngưỡng v1 sau khi thấy kết quả test, vì như vậy là chọn theo tập test.
 
-## 8. Phân tích lỗi trên Fels
+## 9. Phân tích lỗi trên Fels
 
-### 8.1. Lỗi theo nguyên nhân
+### 9.1. Lỗi theo nguyên nhân
 
 | Bỏ sót (FN) | v2 | v1 | Báo động sai (FP) | v2 | v1 |
 |---|---|---|---|---|---|
@@ -330,7 +380,7 @@ Vai trò của từng thành phần giống hệt ở v1: R tăng precision, F t
 - **v2 bắt được ít hơn v1 21 người vi phạm:** 15 người do R loại nhầm và 6 người ở frame không có vạch. Detector và phần phán quyết gần như không đổi.
 - **R loại nhầm người thật** khi bộ dò vạch đặt E lệch vào trong sân ga (thường do người quỳ hoặc cúi sát cửa tàu che mép thật): chân người thật khi đó nằm "bên kia E" nên bị coi là bóng phản chiếu. Đây là cái giá của R: khi E đúng, R chỉ loại bóng; khi E sai, R khuếch đại lỗi của bộ dò vạch. H không loại nhầm người nào.
 
-### 8.2. Vì sao ngưỡng chọn trên Moscow kém hơn trên Fels
+### 9.2. Vì sao ngưỡng chọn trên Moscow kém hơn trên Fels
 
 | | Ngưỡng chỉnh tay đúng | Ngưỡng chỉnh tay sai |
 |---|---|---|
@@ -347,7 +397,7 @@ Ngưỡng Canny cao hơn và Hough chặt hơn đòi hỏi đoạn cạnh dài v
 - Ở Moscow, ranh giới dài, tương phản cao và ít bị che, nên ngưỡng cao lọc được nhiễu.
 - Ở Fels, mép sân ga bị người che thành từng đoạn ngắn, nên ngưỡng cao làm mất bằng chứng: bộ dò vạch bỏ cuộc, hoặc đặt E lệch vào sân ga, khiến R loại nhầm người thật.
 
-### 8.3. Ví dụ
+### 9.3. Ví dụ
 
 | Loại | Frame | Mô tả |
 |---|---|---|
@@ -357,9 +407,13 @@ Ngưỡng Canny cao hơn và Hough chặt hơn đòi hỏi đoạn cạnh dài v
 | Sai hẳn | 3825 | Người quỳ ở mép: E bị kéo lệch, R loại nhầm cả hai người thật nên frame thành UNKNOWN (v2); v1 dùng F và phán 2 người DANGER |
 | v2 tốt hơn v1 | 4065 | v2 dò được E nên R loại bóng phản chiếu; v1 phải dùng F và để lọt bóng |
 
-Ảnh minh hoạ: `outputs/real_eval/g4/renders/`; các frame này cũng có trong demo (mục 10).
+![Hình 5](figures/raileye3d/failure_cases.jpg)
 
-## 9. Kiểm tra đổi chiều (val Fels, test Stockerau)
+*Hình 5. Ví dụ đúng, sai một phần và sai hẳn trên Fels (v2). Đỏ: DANGER, xanh lá: SAFE, xám: UNKNOWN, khung xám nét đứt: bị R loại là bóng phản chiếu, chấm tím: điểm chân.*
+
+Ảnh gốc của các ví dụ: `outputs/real_eval/g4/renders/`; các frame này cũng có trong demo (mục 11).
+
+## 10. Kiểm tra đổi chiều (val Fels, test Stockerau)
 
 Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra độ ổn định, không phải test mù.
 
@@ -373,7 +427,7 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 - **Khi val là ga khó và đông người (Fels), quy trình tự chọn ngưỡng chỉnh tay của v1.** Như vậy kết luận của v1 và v2 thống nhất: ngưỡng chỉnh tay hợp với ga ngoài trời hơn, và một val cùng miền đủ khó sẽ nhận ra điều đó.
 - **Stockerau quá dễ để làm test** (cấu hình gốc đã đạt 0.962). Chiều này chỉ cho thấy các luật R/F/P/H không gây hại đáng kể trên ga dễ (chênh một người).
 
-## 10. Demo
+## 11. Demo
 
 ```powershell
 .\.venv\Scripts\python.exe -m railguard demo          # http://127.0.0.1:8502/
@@ -385,10 +439,10 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
   - ảnh kết quả của **cấu hình cuối v2**, đặt cạnh **cấu hình gốc** hoặc **cấu hình cuối v1** (tuỳ chọn);
   - các bước trung gian kèm thời gian;
   - kết luận cho từng người.
-- **Tám ảnh mẫu** minh hoạ từng thành phần và từng kiểu lỗi ở mục 8.3, kèm số người vi phạm theo nhãn.
+- **Tám ảnh mẫu** minh hoạ từng thành phần và từng kiểu lỗi ở mục 9.3, kèm số người vi phạm theo nhãn.
 - **Demo chạy đúng code của báo cáo:** `railguard demo --check` chạy lại cả YOLO trên 310 frame và **khớp với kết quả test ở 310/310 frame**.
 
-## 11. Hạn chế
+## 12. Hạn chế
 
 1. **Chỉ có hai ga RailEye3D có ảnh.** Kết luận end-to-end chỉ đại diện cho hai cảnh.
 2. **Fels không hoàn toàn mù:** nó đã được xem khi thiết kế R/F/P/H. Ở v2 không tham số nào được chọn trên Fels, nhưng phần thiết kế vẫn chịu ảnh hưởng.
@@ -399,7 +453,7 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 7. **Trần 0.934:** 48 người đứng sát vạch được nhãn tính là vi phạm. Quy ước của nhãn chưa xác định được, và chọn dung sai trên test sẽ là rò rỉ dữ liệu.
 8. **Prototype học thuật,** đo trên CPU; không dùng cho hệ thống an toàn thực tế.
 
-## 12. Kết luận và hướng phát triển
+## 13. Kết luận và hướng phát triển
 
 **Kết luận.**
 - Hệ thống phát hiện người vượt vạch từ một ảnh đạt **F1 0.752** trên ga test theo protocol kiểm chứng (v2), **hơn cấu hình gốc +0.103**, và không có báo động sai ở mức frame. Trong giai đoạn phát triển (v1), cùng các thành phần với ngưỡng chỉnh tay đạt 0.788, nhưng con số này lạc quan.
@@ -415,7 +469,45 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 2. **Người bị che khuất:** fine-tune detector trên các ga RailEye3D khác, hoặc phát hiện phần nhìn thấy được như đầu và vai rồi suy ra vị trí chân.
 3. **Làm R bền hơn khi E sai,** ví dụ chỉ áp R khi E có đủ bằng chứng.
 4. **Bộ dò vạch học được cùng miền:** fine-tune YOLO-seg trên ảnh RailEye3D có nhãn vùng.
-5. **Điểm chân bằng mắt cá** (YOLO11m-Pose, thiếu thì dùng box): +0.025 F1 trên Fels (mục 6.6); cần một val khó hơn Stockerau để chọn một cách hợp lệ.
+5. **Điểm chân bằng mắt cá** (YOLO11m-Pose, thiếu thì dùng box): +0.025 F1 trên Fels (mục 7.6); cần một val khó hơn Stockerau để chọn một cách hợp lệ.
+
+## Tài liệu tham khảo
+
+[1] M. Wallner, D. Steininger, V. Widhalm, M. Schörghuber, C. Beleznai. *RGB-D Railway Platform Monitoring and Scene Understanding for Enhanced Passenger Safety.* ICPR 2020 International Workshops and Challenges, LNCS 12667, Springer, 2021. doi:10.1007/978-3-030-68787-8_47. Dữ liệu: https://github.com/raileye3d/raileye3d_dataset
+
+[2] O. Zendel, M. Murschitz, M. Zeilinger, D. Steininger, S. Abbasi, C. Beleznai. *RailSem19: A Dataset for Semantic Rail Scene Understanding.* CVPR Workshops, 2019.
+
+[3] J. Canny. *A Computational Approach to Edge Detection.* IEEE Transactions on Pattern Analysis and Machine Intelligence, 8(6):679–698, 1986.
+
+[4] R. O. Duda, P. E. Hart. *Use of the Hough Transformation to Detect Lines and Curves in Pictures.* Communications of the ACM, 15(1):11–15, 1972.
+
+[5] J. Matas, C. Galambos, J. Kittler. *Robust Detection of Lines Using the Progressive Probabilistic Hough Transform.* Computer Vision and Image Understanding, 78(1):119–137, 2000.
+
+[6] M. A. Fischler, R. C. Bolles. *Random Sample Consensus: A Paradigm for Model Fitting with Applications to Image Analysis and Automated Cartography.* Communications of the ACM, 24(6):381–395, 1981.
+
+[7] M. Aly. *Real Time Detection of Lane Markers in Urban Streets.* IEEE Intelligent Vehicles Symposium, 2008.
+
+[8] J. Redmon, S. Divvala, R. Girshick, A. Farhadi. *You Only Look Once: Unified, Real-Time Object Detection.* CVPR, 2016.
+
+[9] G. Jocher, J. Qiu. *Ultralytics YOLO11.* Phần mềm, 2024. https://github.com/ultralytics/ultralytics (phiên bản dùng trong đồ án: 8.4.215).
+
+[10] T.-Y. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan, P. Dollár, C. L. Zitnick. *Microsoft COCO: Common Objects in Context.* ECCV, 2014.
+
+[11] D. Maji, S. Nagori, M. Mathew, D. Poddar. *YOLO-Pose: Enhancing YOLO for Multi Person Pose Estimation Using Object Keypoint Similarity Loss.* CVPR Workshops, 2022.
+
+[12] A. Torralba, A. A. Efros. *Unbiased Look at Dataset Bias.* CVPR, 2011.
+
+[13] H. R. Künsch. *The Jackknife and the Bootstrap for General Stationary Observations.* The Annals of Statistics, 17(3):1217–1241, 1989.
+
+[14] Roboflow Universe. *Metro Detection* (bộ dữ liệu, xuất ngày 14/11/2026, 640 ảnh, nhãn polygon "danger-zone"). Giấy phép CC BY 4.0. https://universe.roboflow.com
+
+[15] G. Bradski. *The OpenCV Library.* Dr. Dobb's Journal of Software Tools, 2000.
+
+[16] R. Hartley, A. Zisserman. *Multiple View Geometry in Computer Vision*, 2nd ed. Cambridge University Press, 2004.
+
+[17] D. Hoiem, A. A. Efros, M. Hebert. *Putting Objects in Perspective.* CVPR, 2006.
+
+[18] R. C. Gonzalez, R. E. Woods. *Digital Image Processing*, 4th ed. Pearson, 2018.
 
 ## Phụ lục: tái lập
 
@@ -434,7 +526,10 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 .\.venv\Scripts\python.exe -m railguard g3 --jobs 12
 .\.venv\Scripts\python.exe -m railguard g4 --jobs 12
 .\.venv\Scripts\python.exe -m railguard g5-swap --jobs 12
-.\.venv\Scripts\python.exe -m railguard.footpoint_eval   # mục 6.6: tâm đáy box hay mắt cá
+.\.venv\Scripts\python.exe -m railguard.footpoint_eval   # mục 7.6: tâm đáy box hay mắt cá
+
+# hình trong báo cáo (cần dữ liệu RailEye3D và outputs/ trên máy)
+.\.venv\Scripts\python.exe scripts/make_report_figures.py
 
 # demo (v2, so sánh với v1 hoặc gốc); --check để so với kết quả test
 .\.venv\Scripts\python.exe -m railguard demo

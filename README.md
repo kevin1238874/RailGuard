@@ -1,246 +1,197 @@
-# RailGuard 🚉
+# RailGuard: phát hiện hành khách vượt vạch an toàn sân ga từ một ảnh
 
-**RGB-based railway platform safety-zone monitoring** · **CS406 — Xử lý ảnh và Ứng dụng**
+**CS406 · Xử lý ảnh và Ứng dụng.** Từ **một ảnh RGB** chụp bởi camera gắn trên thân tàu, hệ thống dò vạch an toàn bằng xử lý ảnh cổ điển, phát hiện người bằng YOLO11, rồi phán từng người là **SAFE / DANGER / UNKNOWN**.
 
-RailGuard investigates whether a person's feet enter a calibrated hazardous area **Z** between a platform safety line **L** and its edge **E**. Its focus is a reproducible comparison of an inexpensive bounding-box heuristic against a pose/keypoint approach, with open reporting of false alarms and missed unsafe cases.
+- **Báo cáo:** [docs/BAO_CAO.md](docs/BAO_CAO.md)
+- **Số liệu chi tiết:** [docs/RESULTS.md](docs/RESULTS.md)
+- **Protocol train/val/test cho bộ dò vạch:** [docs/PROTOCOL_V2.md](docs/PROTOCOL_V2.md)
+- **Giải thích toàn bộ đồ án:** [docs/GIAI_THICH.md](docs/GIAI_THICH.md)
 
-> **Academic prototype only.** Not certified for train dispatch, passenger protection, or real-world railway decisions. No experimental accuracy is claimed here; performance must be measured on the original images using the recorded protocol.
+> Prototype học thuật, không dùng cho hệ thống an toàn thực tế.
 
-## 1. Task and methods
+## 1. Project
 
-| | Definition |
-| --- | --- |
-| Input | One RGB railway-platform image/frame |
-| Geometry | Scene-specific safety line **L**, platform edge **E**, polygonal strip **Z** |
-| Baseline | YOLO person bbox → bottom-center foot proxy → point-in-zone |
-| Proposed comparison | YOLO Pose → valid COCO ankle keypoints → *any* ankle in zone |
-| Output | Per-person SAFE / DANGER / UNKNOWN, annotated image, JSON |
-| Ground truth | RailEye3D instance attribute `beyond_safety_line` |
-| Evaluation | Unsafe-class precision, recall, F1; frame alert metrics; matched-box coverage, failure cases |
+| | |
+|---|---|
+| **Input** | Một ảnh RGB 1088×1920 của camera gắn trên tàu, cùng phía đường ray trong ảnh (thông số lắp camera) |
+| **Output** | Mỗi người: SAFE / DANGER / UNKNOWN; mỗi frame: có cần cảnh báo hay không; ảnh kết quả |
+| **Đánh giá** | Nhãn `beyond_safety_line` của RailEye3D; F1 theo người (chính), F1 theo frame |
 
-Pipeline: **frame → person detection/pose → foot points → calibrated Z → decision → visualization/evaluation**.
-
-A secondary **classical image-processing** experiment (`--auto-boundary`) explores HSV paint segmentation, Canny/Hough, and orientation-invariant line consensus to suggest safety/edge lines, including steep or near-vertical camera views. It is a heuristic, **not a trustworthy source of geometry**: it can fail or select the wrong real-world structures. The updated web demo supports **Auto Detect → click/drag correction → explicit confirmation → save camera YAML → YOLO inference**. The editor now displays the image inside a **bounded viewport with independent zoom (+/− and mouse wheel), drag-to-pan mode and Fit**; browser zoom is not needed. Candidate ranking checks that the proposed painted line has platform-like texture on both sides and that the proposed outer edge separates the platform from a darker area. The selected painted line is recentered within the segmented stripe, rather than using either Hough-detected border of the paint. These are RGB heuristics, not guarantees: always inspect the zone manually. Use verified per-camera calibration as the primary experimental condition.
-
-## 2. RailEye3D and data access
-
-Source: [raileye3d/raileye3d_dataset](https://github.com/raileye3d/raileye3d_dataset). The dataset has **10 sequences at six Austrian railway stations**. The planned subset is **Stockerau (`red-00`)** and **Fels (`red-04`)**, provided there are enough sequences for the chosen split.
-
-The official repo provides per-frame, headerless CSVs:
-
-```text
-anno/unified/bboxes/<sequence>/<frame>.csv
-    TLx, TLy, BRx, BRy, labelName, objectId
-anno/unified/params/<sequence>/<frame>.csv
-    degree_of_occlusion, beyond_safety_line
+```
+Ảnh ─► YOLO11m: box người
+  │            │
+  │            ▼ (P) che box người
+  └────► Dò vạch (OpenCV): mặt nạ màu HSV/LAB → Canny → Hough/RANSAC → chọn cặp (L, E)
+               │
+               ├─ tìm được L và E ──► (R) loại bóng phản chiếu: chân bên kia E > 0.5 × bề rộng box
+               └─ không tìm được ──► (F) chỉ dò L, E = biên ảnh ──► (H) E ≈ L + 0.507 × chiều cao box, rồi áp R
+                                               │
+                                               ▼
+                           Phán quyết: chân vượt L → DANGER; không có vạch → UNKNOWN (không mặc định SAFE)
 ```
 
-Rows are matched **by their row order**, never by `objectId` (which does not exist in `params`). `beyond_safety_line` is a **binary label**—it does not provide physical line endpoints. You must calibrate L and E for each camera, using actual imagery. Only `adult`, `child`, `person`, `pedestrian` entries are scored as people; other labels are tracked in the audit.
+**Kết quả trên ga test Fels** (273 frame, 1039 người, 385 người vi phạm):
 
-**Important:** The original RGB images are **not shipped in the annotation repo**; request them from the author using the instructions in the [official README](https://github.com/raileye3d/raileye3d_dataset#raileye3d-dataset). Review their non-commercial licence before use. Do not commit raw images or downloaded weights to this repo.
+| Cấu hình | Precision | Recall | F1 |
+|---|---|---|---|
+| Gốc: YOLO11n + bộ dò vạch chỉnh tay | 0.842 | 0.527 | 0.649 |
+| v1 (giai đoạn phát triển): YOLO11m + ngưỡng chỉnh tay + R + F + P + H | 0.963 | 0.667 | 0.788 *(dev-test)* |
+| **v2 (protocol kiểm chứng): YOLO11m + ngưỡng chọn trên danger_zone + R + F + P + H** | **0.971** | **0.613** | **0.752** |
 
-Recommended local layout (adjust the image filename extension `.png` / `.jpg` / `.jpeg` / `.webp`):
+v2 là kết quả test chính thức: code được khoá bằng mã băm rồi chấm Fels đúng một lần. Theo frame, v2 không có báo động sai nào (precision 1.000, recall 0.895).
 
-```text
-data/
-  raw/
-    annotations/anno/unified/{bboxes,params}/<sequence>/<frame>.csv
-    images/<sequence>/<frame>.jpg
-  processed/
-configs/
-  <sequence>.yaml
-```
+## 2. Installation
 
-An external image layout can be accommodated by organizing symlinks/copies into `<images>/<sequence>/<frame>.<ext>`.
-
-## 3. Installation
-
-Python **3.10–3.12** recommended. For example, on Windows PowerShell:
+Python 3.10–3.12. Mọi số liệu trong báo cáo chạy trên **CPU**: Windows 11, Python 3.11.7, PyTorch 2.15 (CPU), ultralytics 8.4.215, OpenCV 4.14.0.
 
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -e ".[vision,demo,dev]"
-python -m pytest -q
+pip install -r requirements-full.txt      # = pip install -e ".[vision,dev]"
+pip install matplotlib                    # chỉ cần để vẽ hình báo cáo
+python -m pytest -q                       # unit test trên dữ liệu tổng hợp, không cần ảnh thật
 ```
 
-On Linux/macOS use `python3 -m venv .venv`, `source .venv/bin/activate`, then the same `pip install` command. If you only need to parse CSVs, run the baseline with provided ground-truth boxes, or run tests without model downloads, `pip install -e ".[dev]"` is sufficient. CPU inference is supported but slower. YOLO weights may download on first use; record the exact weights and version for your runs.
+Linux/macOS: `python3 -m venv .venv && source .venv/bin/activate`, các lệnh còn lại giữ nguyên.
 
-## 4. Reproducible workflow
+**Trọng số YOLO** (`yolo11n.pt`, `yolo11m.pt`, `yolo11m-pose.pt`, `yolo11n-seg.pt`...) được Ultralytics tự tải về lần đầu dùng. Mã băm SHA-256 được ghi trong [docs/RESULTS.md](docs/RESULTS.md), mục 3.
 
-### Step A — Parse & audit original annotations
+**GPU (tuỳ chọn):** chỉ dùng để train YOLO11n-seg. Tạo môi trường riêng `.venv-gpu` và cài PyTorch bản CUDA theo hướng dẫn tại pytorch.org, rồi chạy `pip install -e ".[vision]"`.
 
-```bash
-railguard prepare \
-  --annotations data/raw/annotations \
-  --images data/raw/images \
-  --out data/processed/manifest.csv
-railguard audit --manifest data/processed/manifest.csv --out outputs/data_audit.json
+## 3. Dataset
+
+Thư mục `data/` không được commit. Cần chuẩn bị hai bộ dữ liệu sau.
+
+### 3.1. RailEye3D: phát hiện vi phạm (val và test)
+
+1. **Nhãn:** clone repo chính thức https://github.com/raileye3d/raileye3d_dataset vào `data/annotations/raileye3d_dataset/`.
+2. **Ảnh:** không có trong repo nhãn. Xin ảnh từ tác giả theo hướng dẫn trong README của dataset (giấy phép phi thương mại, **không được chia sẻ lại**). Đặt ảnh thành `data/<sequence>/<frame>.png`.
+
+Hai sequence được dùng:
+
+| Vai trò | Ga | Sequence | Frame có nhãn | Người / người vi phạm |
+|---|---|---|---|---|
+| Val | Stockerau | `red-00-00-front-left` | 37 | 252 / 41 |
+| Test | Fels | `red-04-01-front-left` | 273 | 1039 / 385 |
+
+```powershell
+railguard prepare --annotations data/annotations/raileye3d_dataset --images data --out data/processed/manifest.csv
+railguard audit   --manifest data/processed/manifest.csv --out outputs/data_audit.json
+railguard split   --manifest data/processed/manifest.csv --out data/processed/splits.csv
 ```
 
-The audit also writes `outputs/data_audit.csv`. If the manifest/dataset is absent, both files are still created with zero counts and `status: BLOCKED_REAL_DATA`.
+`split` chia **theo ga/sequence** (Stockerau là val, Fels là test, các sequence khác bị loại), nên không có frame nào của cùng một video nằm ở hai tập.
 
-For **annotations-only exploration**, omit `--images` and pass `--allow-missing-images`. Geometry evaluation still requires images. Parsing checks missing paired CSVs, row counts, bbox validity, and label format. Empty frames are retained.
+Lượt kiểm tra đổi chiều (G5) cần thêm tập chia đảo vai trò val/test:
 
-### Step B — Select the no-training validation/test protocol
-
-```bash
-railguard split --manifest data/processed/manifest.csv \
-  --split-mode pretrained_val_test \
-  --calibration-frame red-04-01-front-left/00000 \
-  --out data/processed/splits.csv
+```powershell
+python -c "import pandas as pd; d=pd.read_csv('data/processed/splits.csv',dtype=str,keep_default_na=False); d['split']=d['split'].map({'val':'test','test':'val'}).fillna(d['split']); d.to_csv('data/processed/splits_swap.csv',index=False)"
 ```
 
-The main protocol uses pretrained COCO models without an internal training set: every `red-00-00*` sequence is validation and every `red-04-01*` sequence is test. Other sequences are marked `excluded`. Replace the calibration frame example with one or more frames selected in advance; these remain listed as `calibration_only` and are removed from evaluation. Fit/select thresholds on validation only and freeze test-camera YAML before scoring.
+### 3.2. Nhãn vạch L/E tự gán (đã có trong repo)
 
-For optional detector fine-tuning, retain the independent whole-sequence train/validation/test mode:
+RailEye3D không có toạ độ vạch, nên nhóm tự gán ba đường `L_safe`, `L_track` và `E` cho mỗi frame. Nhãn nằm ở [labels/lines/](labels/lines/); quy ước gán xem [labels/lines/README.md](labels/lines/README.md).
 
-```bash
-railguard split --manifest data/processed/manifest.csv \
-  --split-mode train_val_test \
-  --test-sequence <EXISTING_TEST_SEQUENCE> \
-  --val-sequence <EXISTING_VALIDATION_SEQUENCE> \
-  --out data/processed/fine_tuning_splits.csv
+Nhãn chỉ dùng để chọn trên val và chẩn đoán trên test, không dùng để train. Công cụ gán: `railguard label-lines` (giao diện web).
+
+### 3.3. danger_zone: chọn ngưỡng bộ dò vạch (protocol v2)
+
+Roboflow Universe "Metro Detection" (CC BY 4.0): 640 ảnh từ 14 ga tàu điện ngầm Moscow, có nhãn polygon vùng nguy hiểm, kèm toạ độ L/E suy ra từ polygon và file chia theo ga (`split.json`: 10 ga train / 2 val / 2 test).
+
+Giải nén `danger_zone.zip` rồi đổi tên thư mục gốc `goi/` thành `data/danger_zone/`. Cấu trúc sau khi giải nén:
+
+```text
+data/danger_zone/data/train/*.jpg, nhan/danger_zone_L_E_coordinates.csv, nhan/split.json
 ```
 
-This optional mode requires at least three independent sequences. **Never randomly distribute frames of one sequence** across splits.
+## 4. Training: chọn tham số bằng dữ liệu (protocol v2, G1)
 
-### Step C — Calibrate each camera (primary method)
+Hệ thống cuối **không train mạng nơ-ron**: YOLO11 dùng trọng số COCO có sẵn. "Training" ở đây gồm hai việc:
 
-```bash
-railguard calibrate \
-  --image data/raw/images/red-00-00-front-left/00000.jpg \
-  --out configs/red-00-00-front-left.yaml
+```powershell
+# G1: dò lưới 63 tổ hợp ngưỡng bộ dò vạch trên danger_zone train, chọn trên danger_zone val + Stockerau (CPU, khoảng 1.5–2 giờ)
+railguard m2-select --jobs 12
+
+# G1b (đối chứng): train YOLO11n-seg tô vùng nguy hiểm trên danger_zone (GPU, khoảng 17 phút)
+railguard seg-m2 export
+.\.venv-gpu\Scripts\python.exe -m railguard seg-m2 train --device 0
+.\.venv-gpu\Scripts\python.exe -m railguard seg-m2 eval --device 0
 ```
 
-In the desktop window click **L0, L1, E0, E1**, then `S` to save, `U` undo, `R` reset, or `Esc` cancel. The calibration persists **normalized coordinates** and is valid only for the camera/view used. **Review L/E visually**; a wrong line can produce a plausible but incorrect alert. `configs/example_manual.yaml` is intentionally synthetic—never evaluate RailEye3D with it without re-calibration.
+Tham số train YOLO11n-seg (optimizer, learning rate, loss, augmentation) được ghi trong [docs/BAO_CAO.md](docs/BAO_CAO.md), mục 5.3. Mọi quy tắc chọn đều được khai báo kèm thời điểm **trước khi chạy**, trong `outputs/real_eval/DECISIONS.txt`.
 
-**Ground-truth L/E for evaluating M2.** `railguard label-lines --images data --labels labels/lines` opens a browser tool to draw the safety stripe's two edges (`L_safe`, `L_track`) and the platform edge (`E`) on keyframes. Lines are interpolated between keyframes, because the train-mounted camera drifts slightly while passengers board. The conventions and the blind-labelling rules are in [labels/lines/README.md](labels/lines/README.md); `railguard.line_labels.load_labels(...).zone_at(frame)` returns the labelled zone for any frame.
+## 5. Testing
 
-### Step D — Test one image
+```powershell
+# Giai đoạn phát triển (v1): đánh giá bộ dò vạch bằng nhãn tự gán, bảng 2x2, ablation R/F/P/H và cỡ detector
+railguard eval-lines --method all --jobs 4 --out outputs/real_eval/line_eval
+railguard eval-factorial --boundary-method hsv_canny_hough --out outputs/real_eval/factorial_test_hsv_canny_hough
+railguard ablation --detectors yolo11n.pt yolo11s.pt yolo11m.pt yolo11l.pt yolo11x.pt --jobs 4 --out outputs/real_eval/ablation_v3
 
-```bash
-# Geometry-only oracle using the official GT person boxes:
-railguard predict --detector gt \
-  --bbox-file data/raw/annotations/anno/unified/bboxes/red-00-00-front-left/00000.csv \
-  --image data/raw/images/red-00-00-front-left/00000.jpg \
-  --config configs/red-00-00-front-left.yaml \
-  --out outputs/oracle.jpg
+# Protocol v2 (chạy sau G1)
+railguard g2 --jobs 12         # chọn bộ dò vạch và cấu hình trên Stockerau (val)
+railguard g3 --jobs 12         # khoá code bằng mã băm, chấm Fels (test) MỘT lần
+railguard g4 --jobs 12         # phân tích lỗi trên Fels, ảnh minh hoạ trong outputs/real_eval/g4/renders/
+railguard g5-swap --jobs 12    # đổi chiều: val Fels, test Stockerau
+python -m railguard.footpoint_eval   # so sánh điểm chân: tâm đáy box hay mắt cá (YOLO11m-Pose)
 
-# Real model baseline (COCO person class 0):
-railguard predict --detector yolo --weights yolo11n.pt \
-  --image data/raw/images/red-00-00-front-left/00000.jpg \
-  --config configs/red-00-00-front-left.yaml --out outputs/bbox.jpg
-
-# Pose variant; abstain when ankles are missing:
-railguard predict --detector pose --weights yolo11n-pose.pt \
-  --pose-fallback abstain \
-  --image data/raw/images/red-00-00-front-left/00000.jpg \
-  --config configs/red-00-00-front-left.yaml --out outputs/pose.jpg
+# Hình trong báo cáo (cần ảnh RailEye3D và outputs/ của các lệnh trên)
+python scripts/make_report_figures.py
 ```
 
-These commands write an annotated JPG and accompanying JSON. `gt` is an **oracle geometry-only sanity check**, **not** a deployable detector or a fair end-to-end comparison with YOLO.
+Mỗi lượt chạy ghi `metrics.json`, `predictions.csv` và `failure_cases.csv` vào `outputs/real_eval/`. Chạy lại với cùng nhãn và cùng trọng số sẽ cho lại đúng các con số trong báo cáo. Riêng YOLO-seg train trên GPU có thể lệch nhẹ giữa các máy.
 
-### Step E — Held-out evaluation
+## 6. Demo
 
-```bash
-railguard evaluate --manifest data/processed/splits.csv \
-  --configs configs --split test --detector gt \
-  --out outputs/oracle_eval
-
-railguard evaluate --manifest data/processed/splits.csv \
-  --configs configs --split test --detector yolo --weights yolo11n.pt \
-  --out outputs/bbox_eval
-
-railguard evaluate --manifest data/processed/splits.csv \
-  --configs configs --split test --detector pose --weights yolo11n-pose.pt \
-  --pose-fallback abstain --out outputs/pose_eval
+```powershell
+railguard demo           # mở http://127.0.0.1:8502/
+railguard demo --check   # chạy lại pipeline của demo trên 310 frame val/test; phải khớp kết quả test 310/310
 ```
 
-Per run, results include `metrics.json` (instance- and frame-level alert metrics), `predictions.csv`, `failure_cases.csv`, and a few visualized frames. A true unsafe person missed by the detector or left UNKNOWN contributes a **false negative for unsafe recall**; an unmatched unsafe alert is a **false positive**. Conditional metrics (matched/determined instances only) are reported separately and **must not be presented as end-to-end performance**. The instance-level accuracy value is conditional on scored instances; a separate frame-level alert metric covers all evaluated frames.
+1. Tải ảnh lên, hoặc chọn 1 trong 8 ảnh mẫu.
+2. Chọn phía đường ray.
+3. Bấm **Phân tích**. Mỗi ảnh mất khoảng 1–2 s trên CPU.
 
-To **isolate the foot-point heuristic** with the *same* pose-capable model, additionally run YOLO bbox evaluation with `--detector yolo --weights yolo11n-pose.pt` and compare against `--detector pose --weights yolo11n-pose.pt`; this controls for detector weights. The standard `yolo11n.pt` vs `yolo11n-pose.pt` comparison changes both model and foot-point method and must be interpreted as end-to-end systems, not a pure keypoint ablation.
+Trang hiển thị:
+- kết luận của frame;
+- ảnh kết quả của cấu hình v2, đặt cạnh cấu hình gốc hoặc v1;
+- các bước trung gian (số box, dò được vạch hay phải dùng F, số bóng phản chiếu bị loại);
+- kết luận cho từng người.
 
-### Step F — Optional detector fine-tuning
+Demo dùng chung code với phần đánh giá ([railguard/final_pipeline.py](railguard/final_pipeline.py)).
 
-```bash
-railguard export-yolo --manifest data/processed/splits.csv --out data/processed/yolo
-railguard train --data data/processed/yolo/data.yaml --weights yolo11n.pt --epochs 30 --imgsz 640 --seed 42
-```
-
-This trains a **person detector**, not a new safety-line classifier or a pose network. It requires train/val images with box labels and does not fine-tune `yolo11n-pose.pt`. Training scripts must never access test annotations to tune parameters. The test split may be exported but must **not** be used for fitting.
-
-### Demo of the final configuration
-
-```bash
-python -m railguard demo           # http://127.0.0.1:8502/  (YOLO11m + R + F + P + H vs YOLO11n baseline)
-python -m railguard demo --check   # rerun on all val/test frames; must match the reported ablation 310/310
-```
-
-Upload a platform image (or pick one of six RailEye3D samples), choose the track side, press **Phân tích**. Results and the selection protocol: [docs/RESULTS.md](docs/RESULTS.md).
-
-Run `python -m pytest -q` after updating.
-
-## 5. Implementation structure
+## 7. Cấu trúc mã nguồn
 
 ```text
 RailGuard/
 ├── railguard/
-│   ├── raileye.py           # official CSV parsing, image lookup and audit
-│   ├── geometry.py          # L / E / Z and point-in-polygon checks
-│   ├── preprocessing.py     # M1 illumination/contrast/noise enhancements
-│   ├── boundaries.py        # M2 LAB/HSV paint masks, Canny/Hough & VP alignment
-│   ├── line_models.py       # RANSAC & collinear segment clustering
-│   ├── calibration.py       # camera-specific line calibration helpers
-│   ├── detection.py         # M3 YOLO bbox/pose adapters + Crop-Pose
-│   ├── foot_refinement.py   # foot-point estimation & refinement
-│   ├── classic_detectors.py # HOG+SVM & MOG2 baselines
-│   ├── pipeline.py          # M4 spatial analysis and image overlays
-│   ├── single_image.py      # single-image add-ons: L-only fallback (F), reflection filters (R, H)
-│   ├── final_pipeline.py    # frozen final configuration (shared by evaluation and demo)
-│   ├── line_labels.py, line_labeler.py, line_eval.py   # hand-labelled L/E ground truth and M2 scoring
-│   ├── factor_eval.py, ablation.py                       # 2x2 module study and D/R/F/P/H ablation
-│   ├── danger_zone.py, m2_select.py, seg_m2.py           # protocol v2: M2 selection data, grid search, learned M2
-│   ├── g2.py, g3.py, g4.py, g5.py                        # protocol v2: val selection, test, error analysis, swap
-│   ├── demo_app.py          # web demo (railguard demo)
-│   ├── studio/              # demo.html and line_labeler.html
-│   ├── splitting.py         # leakage checks and sequence-level split
-│   ├── metrics.py           # IoU matching and binary metrics
-│   ├── evaluate.py          # per-instance evaluation, failure export
-│   ├── experiments.py       # E1–E5 benchmark runner (synthetic fixtures)
-│   ├── export_yolo.py       # optional person detector data export/training
-│   └── cli.py               # runnable CLI commands
-├── tests/                   # synthetic unit/integration tests
-├── configs/                 # per-camera & M1 configuration templates
-├── scripts/                 # synthetic smoke-test generator
-├── docs/                    # BAO_CAO (report, v1 + v2), RESULTS, PROTOCOL_V2, RESULTS_PHASE1, M2 details
-├── pyproject.toml
-├── requirements.txt
-└── README.md
+│   ├── raileye.py, splitting.py          # đọc nhãn RailEye3D, chia theo sequence, kiểm tra rò rỉ
+│   ├── boundaries.py, line_models.py     # bộ dò vạch: mặt nạ màu, Canny, Hough/RANSAC, điểm tụ
+│   ├── detection.py                      # YOLO11 bbox / pose
+│   ├── geometry.py, pipeline.py          # hình học L/E/Z, phán SAFE/DANGER/UNKNOWN, vẽ kết quả
+│   ├── single_image.py                   # các luật F, R, H
+│   ├── final_pipeline.py                 # cấu hình cuối (v2, v1, gốc), dùng chung cho đánh giá và demo
+│   ├── line_labels.py, line_labeler.py, line_eval.py   # nhãn L/E tự gán và chấm bộ dò vạch
+│   ├── evaluate.py, metrics.py           # chấm theo người/frame, ghép box theo IoU
+│   ├── factor_eval.py, ablation.py       # bảng 2x2, ablation, bootstrap
+│   ├── danger_zone.py, m2_select.py, seg_m2.py   # protocol v2: dữ liệu Moscow, G1, YOLO-seg
+│   ├── g2.py, g3.py, g4.py, g5.py        # protocol v2: G2–G5
+│   ├── footpoint_eval.py                 # so sánh điểm chân
+│   ├── demo_app.py, studio/              # web demo và công cụ gán nhãn
+│   └── cli.py                            # các lệnh `railguard ...`
+├── labels/lines/                         # nhãn L/E tự gán (JSON)
+├── scripts/                              # vẽ hình báo cáo, sinh dữ liệu tổng hợp cho test
+├── tests/                                # unit test
+├── docs/                                 # báo cáo, kết quả, protocol, giải thích, hình
+└── configs/                              # mẫu cấu hình
 ```
 
-## 6. Experimental protocol & limitations
+## 8. Nguồn tham khảo
 
-- **Primary comparison:** identical held-out frames, manual L/E calibration, same IoU matching threshold (default 0.5), and fixed weights, confidence and fallback policy.
-- **Ablations:** geometry (manual vs auto-boundary), foot proxy (bbox center vs ankles), pose missing-keypoint fallback, detection confidence, IoU threshold.
-- **Failure analysis:** occlusion (`degree_of_occlusion`), perspective, cropped feet, incorrect person boxes, station/camera shifts, boundary ambiguity, and violations near L/E.
-- **Caveats:** class imbalance, ground-truth annotation noise, lack of physical camera calibration, boundary placement bias, and low confidence for heavily occluded subjects. Human line calibration may introduce bias: create it using designated calibration frames only and freeze it before test evaluation.
-- **Metric caution:** a low violation prevalence makes recall/precision/F1 more meaningful than accuracy. Separate unsafe classification from detector localization when interpreting causes of errors.
+- **RailEye3D:** M. Wallner, D. Steininger, V. Widhalm, M. Schörghuber, C. Beleznai. *RGB-D Railway Platform Monitoring and Scene Understanding for Enhanced Passenger Safety.* ICPR Workshops, 2021. [doi:10.1007/978-3-030-68787-8_47](https://doi.org/10.1007/978-3-030-68787-8_47). Nhãn: https://github.com/raileye3d/raileye3d_dataset
+- **danger_zone:** Roboflow Universe, "Metro Detection", CC BY 4.0.
+- **YOLO11:** [Ultralytics](https://github.com/ultralytics/ultralytics) (AGPL-3.0), trọng số huấn luyện trên COCO.
+- **OpenCV:** Canny, Hough, các phép biến đổi màu.
 
-A short synthetic-data smoke test is available (for **testing code only**, never as a real-data performance result):
-
-```bash
-python scripts/make_synthetic_demo.py --out data/synthetic
-railguard prepare --annotations data/synthetic/annotations --images data/synthetic/images --out data/processed/synthetic.csv
-railguard split --manifest data/processed/synthetic.csv --split-mode train_val_test --test-sequence red-04-00-front-left --val-sequence red-01-00-front-left --out data/processed/synthetic_split.csv
-railguard evaluate --manifest data/processed/synthetic_split.csv --configs data/synthetic/configs --detector gt --out outputs/synthetic_check
-```
-
-## 7. Credits
-
-- **Dataset:** [RailEye3D annotations](https://github.com/raileye3d/raileye3d_dataset), under the dataset authors' applicable research/non-commercial terms.
-- **Original paper:** Wallner, M., Steininger, D., Widhalm, V., Schoerghuber, M., & Beleznai, C. (2021). *RGB-D Railway Platform Monitoring and Scene Understanding for Enhanced Passenger Safety.* ICPR International Workshops and Challenges. [DOI](https://doi.org/10.1007/978-3-030-68787-8_47).
-- **Model framework:** [Ultralytics](https://docs.ultralytics.com/); check their weights/framework licence before distribution or commercial use.
-
-**No original RailEye3D images, pretrained model weights or fabricated experiment scores are included.**
+Danh sách tài liệu tham khảo đầy đủ nằm trong [docs/BAO_CAO.md](docs/BAO_CAO.md). Repo không chứa ảnh RailEye3D hay trọng số mô hình.

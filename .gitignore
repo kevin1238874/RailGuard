@@ -22,3 +22,6 @@ __pycache__/
 .idea/
 .env
 .venv-gpu/
+
+# Report figures built from RailEye3D images (non-commercial licence, do not re-host)
+docs/figures/raileye3d/
