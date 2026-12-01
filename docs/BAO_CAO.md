@@ -122,6 +122,19 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 
 **Không có rò rỉ dữ liệu:** mọi tập chia theo ga, và ở v2 không tham số nào được chọn trên Fels. Hạn chế đã biết: Fels đã được xem khi phân tích lỗi để thiết kế các luật R/F/P/H (mục 12).
 
+**Vì sao RailEye3D chỉ có val và test, không có train.** Hệ thống **không học tham số nào trên RailEye3D**, nên không cần tập train trên bộ này. Mỗi tham số đều có một nơi học hoặc chọn rõ ràng, và không tham số nào lấy từ Fels:
+
+| Tham số | Học / chọn ở đâu | Vai trò của tập đó |
+|---|---|---|
+| Trọng số YOLO11 (detector người) | COCO [10], dùng nguyên trọng số có sẵn, không fine-tune | Train (bên ngoài) |
+| Ngưỡng bộ dò vạch ở v2 (hệ số Canny, ngưỡng phiếu và độ dài tối thiểu của Hough) | Dò lưới trên danger_zone train, giữ top 5, chọn trên danger_zone val + Stockerau | Train → val |
+| Trọng số YOLO11n-seg (bộ dò vạch học được, đối chứng) | Fine-tune trên danger_zone train, dừng sớm theo danger_zone val | Train → val |
+| `conf`, imgsz của YOLO; κ của luật H; phương pháp dò vạch; bật/tắt R, F, P, H; cỡ detector | Stockerau | Val |
+| Biên của luật R (0.5 × bề rộng box) | Cố định từ trước, không quét | — |
+| Toàn bộ cấu hình | Chấm một lần trên Fels | Test |
+
+Như vậy tập "train" của đồ án là danger_zone train (cho bộ dò vạch) và COCO (cho detector), còn RailEye3D chỉ đóng vai trò val và test. Đồ án cũng không thể tách thêm một ga RailEye3D làm train: chỉ có hai ga có ảnh (bốn ga còn lại chỉ có annotation), và dùng một trong hai ga để train thì sẽ không còn ga val hoặc test độc lập. Có thêm ảnh các ga này là hướng phát triển đầu tiên (mục 13).
+
 ## 4. Phương pháp
 
 ### 4.1. Pipeline
@@ -156,6 +169,42 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 | **P** (che người) | Xoá điểm cạnh nằm trong box người trước bước Hough | Viền người bị nhầm thành vạch |
 | **H** (E theo chiều cao) | Khi chỉ có L, ước lượng E tại chân mỗi người bằng L + κ × chiều cao box (κ = 0.507, trung vị trên nhãn val), rồi áp luật R | Do phối cảnh [17], khoảng cách L→E tỉ lệ với chiều cao người đứng ở cùng độ sâu (trên val: 0.51 × chiều cao, ổn định hơn nhiều so với bề rộng) |
 | **Bộ dò vạch học được** (đối chứng, v2) | Fine-tune YOLO11n-seg tô vùng nguy hiểm trên danger_zone, rồi fit hai cạnh mask thành L và E bằng RANSAC | So sánh cổ điển với học được |
+
+### 4.3. Tiền xử lý ảnh
+
+Hệ thống **không có một bước tiền xử lý chung áp lên cả ảnh**. Mỗi nhánh có tiền xử lý riêng, gắn với mục đích của nhánh đó:
+
+| Nhánh | Các bước | Mục đích |
+|---|---|---|
+| Bộ dò vạch: mặt nạ màu | Chuyển BGR sang HSV hoặc LAB [18]. Màu vàng dùng ngưỡng cố định. Màu trắng dùng **ngưỡng thích nghi theo từng ảnh**, tính từ phân vị 90 của kênh độ sáng (V hoặc L). Khi vùng "vàng" chiếm hơn 23% ảnh (thường là nền đá màu ấm), ngưỡng được siết lại để chỉ giữ dải sơn đậm hoặc sáng | Tách màu sơn khỏi độ sáng; tự bù cho độ phơi sáng khác nhau giữa các ảnh mà không cần cân bằng sáng toàn ảnh |
+| | Phép mở hình thái 3×3, rồi phép đóng 5×5 trên từng mặt nạ | Xoá đốm nhiễu nhỏ, nối các đoạn sơn bị đứt |
+| Bộ dò vạch: nhánh cạnh | Ảnh xám, lọc Gauss 5×5, rồi Canny [3] | Giảm nhiễu hạt trước khi lấy cạnh |
+| Luật P (che người) | Tạo mask từ box người, co vào (erode) một biên 1.4% cạnh ngắn của ảnh, rồi xoá điểm cạnh bên trong trước bước Hough | Bỏ viền người khỏi bản đồ cạnh, nhưng không xoá nhầm mép sân ga ngay sát chân người do box bị lệch |
+| Detector YOLO11 | Tiền xử lý mặc định của Ultralytics: letterbox về 1280 (giữ tỉ lệ, đệm biên), chuẩn hoá giá trị điểm ảnh về [0, 1] | Giống cách model được huấn luyện trên COCO |
+
+Mọi ngưỡng kích thước của bộ dò vạch (ngưỡng phiếu và độ dài tối thiểu của Hough, biên co của P) đều **tính theo tỉ lệ cạnh ngắn của ảnh**. Nhờ vậy không cần resize ảnh khi chuyển giữa danger_zone (720×1280) và RailEye3D (1088×1920).
+
+**Tiền xử lý toàn ảnh (M1) có trong code nhưng không dùng.** Module [preprocessing.py](../railguard/preprocessing.py) hiện thực CLAHE trên kênh L, hiệu chỉnh gamma bằng bảng tra (LUT), lọc Gauss/trung vị, cân bằng histogram, nén vùng chói và exposure fusion. Các phép này chỉ dùng để xem thử trong công cụ trực quan. Cấu hình cuối (cả v1 và v2) đưa **ảnh gốc** vào cả bộ dò vạch lẫn detector, vì các lý do sau:
+- Mọi ngưỡng của bộ dò vạch (mặt nạ màu, Canny, Hough) đều được đặt (v1) và chọn lại (v2) trên ảnh gốc. CLAHE hay gamma làm thay đổi màu và độ tương phản của sơn, nên muốn bật M1 thì phải chọn lại toàn bộ ngưỡng, tức là mở rộng lưới G1 thêm một chiều.
+- Phần bù phơi sáng đã nằm sẵn trong ngưỡng trắng thích nghi theo từng ảnh.
+- Detector dùng trọng số COCO có sẵn. Giữ ảnh gốc giúp phân phối ảnh đầu vào giống lúc model được huấn luyện.
+- Kiểm tra trên val (bảng dưới) cho thấy không phép M1 nào cải thiện F1.
+
+**Kiểm tra M1 trên Stockerau (val).** M1 được áp lên ảnh đưa vào bộ dò vạch (cả bước dò chính lẫn luật F); YOLO11m vẫn nhận ảnh gốc. Ngưỡng bộ dò vạch giữ nguyên, không chọn lại. Quy tắc khai báo trước trong `DECISIONS.txt`: chỉ báo cáo, không chấm Fels, cấu hình cuối giữ ảnh gốc dù kết quả thế nào (test v2 đã chốt).
+
+| Tiền xử lý | v2 (`lab_hough_ransac`): dò vạch đúng | v2: F1 | v1 (`hsv_canny_hough`): dò vạch đúng | v1: F1 |
+|---|---|---|---|---|
+| **Ảnh gốc (cấu hình cuối)** | 0.811 (30/37) | **0.963** | **0.946** (35/37) | **0.963** |
+| CLAHE (clip 2.0, lưới 8×8, kênh L) | **0.892** (33/37) | 0.937 | 0.703 (26/37) | 0.923 |
+| Gamma 1.4 (làm sáng) | 0.703 (26/37) | 0.963 | 0.838 (31/37) | 0.950 |
+| Gamma 0.7 (làm tối) | **0.892** (33/37) | 0.963 | 0.622 (23/37) | 0.950 |
+
+*Dò vạch đúng: `success@τ` với τ = 2.5% bề rộng ảnh, như mục 7.7. F1: phát hiện vi phạm theo người, pipeline YOLO11m + R + F + P + H. Với ảnh gốc, các con số khớp với mục 7.3 và 7.7.*
+
+- **Không biến thể nào cho F1 cao hơn ảnh gốc.** Đây là cơ sở định lượng cho việc giữ ảnh gốc.
+- **Với ngưỡng v1** (chỉnh tay trên ảnh gốc), mọi phép M1 đều làm bộ dò vạch kém đi rõ rệt (mất 4 đến 12 frame). Điều này khớp với lập luận ở trên: ngưỡng được đặt cho ảnh gốc, nên đổi ảnh đầu vào thì ngưỡng không còn hợp.
+- **Với ngưỡng v2**, CLAHE và gamma 0.7 dò đúng thêm 3 frame nhưng F1 không tăng. Với CLAHE, F1 còn giảm vì ở frame 90 và 120, E bị đặt lệch vào trong sân ga, và luật R loại nhầm 2 người vi phạm thật. Đây là đúng kiểu lỗi đã phân tích ở mục 9.1.
+- **Giới hạn:** Stockerau chỉ có 37 frame và 41 người vi phạm; mỗi người tương đương khoảng 0.013 F1. Các chênh lệch trên chỉ là vài frame hoặc vài người, chưa đủ để kết luận chắc chắn. Mức tăng về dò vạch của v2 với CLAHE gợi ý một hướng phát triển: đưa M1 vào lưới chọn ngưỡng G1 thành một chiều tìm kiếm, để chọn tiền xử lý cùng lúc với ngưỡng. Code: [preprocess_eval.py](../railguard/preprocess_eval.py).
 
 ## 5. Thiết lập thực nghiệm
 
@@ -495,7 +544,8 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 5. **Bước chọn lại ở v2 chỉ áp dụng cho tham số số.** Cấu trúc các luật của bộ dò vạch vẫn do người viết thiết kế trên vài ảnh.
 6. **Nhãn vạch do một người gán;** chưa đo sai số giữa hai lần gán.
 7. **Trần 0.934:** 48 người đứng sát vạch được nhãn tính là vi phạm. Quy ước của nhãn chưa xác định được, và chọn dung sai trên test sẽ là rò rỉ dữ liệu.
-8. **Prototype học thuật,** đo trên CPU; không dùng cho hệ thống an toàn thực tế.
+8. **Tiền xử lý toàn ảnh mới được kiểm tra sơ bộ:** CLAHE và gamma chỉ được thử trên Stockerau (37 frame) với ngưỡng giữ nguyên, chưa chọn lại ngưỡng cho ảnh đã tiền xử lý; nén chói và exposure fusion chưa được thử (mục 4.3).
+9. **Prototype học thuật,** đo trên CPU; không dùng cho hệ thống an toàn thực tế.
 
 ## 13. Kết luận và hướng phát triển
 
@@ -572,6 +622,7 @@ Lặp lại quy trình v2 với hai ga đổi vai trò. Đây là kiểm tra đ�
 .\.venv\Scripts\python.exe -m railguard g5-swap --jobs 12
 .\.venv\Scripts\python.exe -m railguard.footpoint_eval   # mục 7.6: tâm đáy box hay mắt cá
 .\.venv\Scripts\python.exe -m railguard.station_compare  # mục 7.7: cổ điển hay học được, theo từng ga
+.\.venv\Scripts\python.exe -m railguard.preprocess_eval  # mục 4.3: CLAHE, gamma trên Stockerau
 
 # hình trong báo cáo (cần dữ liệu RailEye3D và outputs/ trên máy)
 .\.venv\Scripts\python.exe scripts/make_report_figures.py
