@@ -3,7 +3,7 @@
 > **Đã được thay bởi [RESULTS.md](RESULTS.md).** File này giữ nguyên kết quả giai đoạn 1 (22–24/11/2026), trước khi có ground truth cho L/E. Các phần vẫn được RESULTS.md dẫn lại: chọn `conf`/imgsz trên val (mục 5), mắt cá so với bbox (mục 7.1), kiểm tra chéo hai ga (mục 6.5). M2 trong file này là `hybrid_region_evidence`.
 >
 > **CS406 · Xử lý ảnh và Ứng dụng.** Toàn bộ số liệu trong file này được đo thật trên dữ liệu RailEye3D, ngày 22–24/11/2026, code `railguard/` ở commit `606bf23`.
-> Phân tích lỗi vùng an toàn của giai đoạn này đã được thay bằng phân tích có nhãn vạch tự gán trong [RESULTS.md](RESULTS.md) (mục 5, 7) và [BAO_CAO.md](BAO_CAO.md) (mục 9).
+> Phân tích lỗi vùng an toàn của giai đoạn này đã được thay bằng phân tích có nhãn vạch tự gán trong [RESULTS.md](RESULTS.md) (mục 5, 7) và [BAO_CAO.md](BAO_CAO.md) (mục 7).
 
 ## 0. Tóm tắt
 

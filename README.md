@@ -119,7 +119,7 @@ railguard seg-m2 export
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 eval --device 0
 ```
 
-Tham số train YOLO11n-seg (optimizer, learning rate, loss, augmentation) được ghi trong [docs/BAO_CAO.md](docs/BAO_CAO.md), mục 5.3. Mọi quy tắc chọn đều được khai báo kèm thời điểm **trước khi chạy**, trong `outputs/real_eval/DECISIONS.txt`.
+Tham số train YOLO11n-seg (optimizer, learning rate, loss, augmentation) được ghi trong [docs/BAO_CAO.md](docs/BAO_CAO.md), mục 5.4. Mọi quy tắc chọn đều được khai báo kèm thời điểm **trước khi chạy**, trong `outputs/real_eval/DECISIONS.txt`.
 
 ## 5. Testing
 
