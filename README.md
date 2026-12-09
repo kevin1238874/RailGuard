@@ -1,11 +1,9 @@
 # RailGuard: phát hiện hành khách vượt vạch an toàn sân ga từ một ảnh
 
-**CS406 · Xử lý ảnh và Ứng dụng.** Từ **một ảnh RGB** chụp bởi camera gắn trên thân tàu, hệ thống dò vạch an toàn bằng xử lý ảnh cổ điển, phát hiện người bằng YOLO11, rồi phán từng người là **SAFE / DANGER / UNKNOWN**.
+**CS406 · Xử lý ảnh và Ứng dụng.** Từ **một ảnh RGB** của camera gắn trên thân tàu, hệ thống dò vạch an toàn bằng xử lý ảnh cổ điển, phát hiện người bằng YOLO11m, rồi phán từng người là **SAFE / DANGER / UNKNOWN**.
 
 - **Báo cáo:** [docs/BAO_CAO.md](docs/BAO_CAO.md)
-- **Số liệu chi tiết:** [docs/RESULTS.md](docs/RESULTS.md)
-- **Protocol train/val/test cho bộ dò vạch:** [docs/PROTOCOL_V2.md](docs/PROTOCOL_V2.md)
-- **Giải thích toàn bộ đồ án:** [docs/GIAI_THICH.md](docs/GIAI_THICH.md)
+- Tài liệu làm việc (số liệu chi tiết, protocol, giải thích; dùng cách gọi cũ "v1/v2", "M2" = bộ dò vạch): [docs/RESULTS.md](docs/RESULTS.md), [docs/PROTOCOL_V2.md](docs/PROTOCOL_V2.md), [docs/GIAI_THICH.md](docs/GIAI_THICH.md)
 
 > Prototype học thuật, không dùng cho hệ thống an toàn thực tế.
 
@@ -13,32 +11,31 @@
 
 | | |
 |---|---|
-| **Input** | Một ảnh RGB 1088×1920 của camera gắn trên tàu, cùng phía đường ray trong ảnh (thông số lắp camera) |
+| **Input** | Một ảnh RGB 1088×1920 của camera gắn trên tàu, kèm phía đường ray trong ảnh (thông số lắp camera) |
 | **Output** | Mỗi người: SAFE / DANGER / UNKNOWN; mỗi frame: có cần cảnh báo hay không; ảnh kết quả |
 | **Đánh giá** | Nhãn `beyond_safety_line` của RailEye3D; F1 theo người (chính), F1 theo frame |
 
+**Pipeline 5 khối** (chi tiết: báo cáo, mục 4):
+
 ```
-Ảnh ─► YOLO11m: box người
-  │            │
-  │            ▼ (P) che box người
-  └────► Dò vạch (OpenCV): mặt nạ màu HSV/LAB → Canny → Hough/RANSAC → chọn cặp (L, E)
-               │
-               ├─ tìm được L và E ──► (R) loại bóng phản chiếu: chân bên kia E > 0.5 × bề rộng box
-               └─ không tìm được ──► (F) chỉ dò L, E = biên ảnh ──► (H) E ≈ L + 0.507 × chiều cao box, rồi áp R
-                                               │
-                                               ▼
-                           Phán quyết: chân vượt L → DANGER; không có vạch → UNKNOWN (không mặc định SAFE)
+① Tiền xử lý (thu nhỏ về cạnh ngắn 600 px, LAB, Gauss, ngưỡng thích nghi, hình thái học)
+   ─► ② Phát hiện người: YOLO11m (COCO, không fine-tune) ─► box + điểm chân
+   ─► ③ Dò vạch (OpenCV): mặt nạ màu (không có sơn → dải tối) → Canny → P: xoá cạnh trong box người
+         → Hough → RANSAC → chọn cặp (L, E) theo điểm tụ; không có E → F: chỉ dò L
+               ─► ④ Hậu xử lý: R loại bóng phản chiếu; H ước lượng E theo chiều cao người khi chỉ có L
+               ─► ⑤ Phán quyết: chân vượt L → DANGER; không có vạch → UNKNOWN (không mặc định SAFE)
 ```
 
-**Kết quả trên ga test Fels** (273 frame, 1039 người, 385 người vi phạm):
+**Kết quả trên ga test Fels** (273 frame, 1039 người, 385 người vi phạm; code khoá bằng mã băm, chấm **một lần**):
 
-| Cấu hình | Precision | Recall | F1 |
+| Phương pháp | Precision | Recall | F1 |
 |---|---|---|---|
-| Gốc: YOLO11n + bộ dò vạch chỉnh tay | 0.842 | 0.527 | 0.649 |
-| v1 (giai đoạn phát triển): YOLO11m + ngưỡng chỉnh tay + R + F + P + H | 0.963 | 0.667 | 0.788 *(dev-test)* |
-| **v2 (protocol kiểm chứng): YOLO11m + ngưỡng chọn trên danger_zone + R + F + P + H** | **0.971** | **0.613** | **0.752** |
+| Baseline: YOLO11m + bộ dò vạch, không có P/F/R/H | 0.743 | 0.504 | 0.601 |
+| Đối chứng: YOLO11m + bộ dò vạch học được (YOLO11n-seg) + P/F/R/H | 0.980 | 0.626 | 0.764 |
+| **Đề xuất: YOLO11m + bộ dò vạch cổ điển + P/F/R/H** | **0.971** | **0.613** | **0.752** |
 
-v2 là kết quả test chính thức: code được khoá bằng mã băm rồi chấm Fels đúng một lần. Theo frame, v2 không có báo động sai nào (precision 1.000, recall 0.895).
+- Đề xuất hơn baseline **+0.151** F1 (CI 95% +0.100 đến +0.211). Theo frame: không có báo động sai nào (precision 1.000, recall 0.895).
+- Đối chứng nhỉnh hơn 0.012 nhưng không có ý nghĩa thống kê, và bộ dò học được chỉ tìm ra vùng ở 8/273 frame; phần còn lại đi qua bước F của bộ dò cổ điển (báo cáo, mục 6.1).
 
 ## 2. Installation
 
@@ -55,20 +52,26 @@ python -m pytest -q                       # unit test trên dữ liệu tổng h
 
 Linux/macOS: `python3 -m venv .venv && source .venv/bin/activate`, các lệnh còn lại giữ nguyên.
 
-**Trọng số YOLO** (`yolo11n.pt`, `yolo11m.pt`, `yolo11m-pose.pt`, `yolo11n-seg.pt`...) được Ultralytics tự tải về lần đầu dùng. Mã băm SHA-256 được ghi trong [docs/RESULTS.md](docs/RESULTS.md), mục 3.
+**Trọng số YOLO** (`yolo11m.pt`, `yolo11n-seg.pt`, `yolo11m-pose.pt`) được Ultralytics tự tải về lần đầu dùng. Mã băm SHA-256 ghi trong [docs/RESULTS.md](docs/RESULTS.md), mục 3.
 
-**GPU (tuỳ chọn):** chỉ dùng để train YOLO11n-seg. Tạo môi trường riêng `.venv-gpu` và cài PyTorch bản CUDA theo hướng dẫn tại pytorch.org, rồi chạy `pip install -e ".[vision]"`.
+**GPU (tuỳ chọn):** chỉ dùng để train bộ dò vạch học được (YOLO11n-seg). Tạo môi trường riêng `.venv-gpu`, cài PyTorch bản CUDA theo hướng dẫn tại pytorch.org, rồi chạy `pip install -e ".[vision]"`.
 
 ## 3. Dataset
 
 Thư mục `data/` không được commit. Cần chuẩn bị hai bộ dữ liệu sau.
 
+| Tập | Dữ liệu | Dùng để |
+|---|---|---|
+| Train | danger_zone: 10 ga Moscow (336 ảnh); COCO (trọng số YOLO có sẵn) | Dò lưới ngưỡng bộ dò vạch; fine-tune bộ dò học được |
+| Val | danger_zone: 2 ga (55 ảnh) + RailEye3D Stockerau (37 frame) | Chọn ngưỡng, bộ dò vạch, `conf`, κ, bật/tắt P/F/R/H |
+| Test | RailEye3D Fels (273 frame), chấm một lần; danger_zone: 2 ga (58 ảnh, chỉ chấm bộ dò vạch) | Kết quả chính thức |
+
+Mọi tập chia **theo ga**, nên không có frame nào của cùng một video nằm ở hai tập.
+
 ### 3.1. RailEye3D: phát hiện vi phạm (val và test)
 
 1. **Nhãn:** clone repo chính thức https://github.com/raileye3d/raileye3d_dataset vào `data/annotations/raileye3d_dataset/`.
 2. **Ảnh:** không có trong repo nhãn. Xin ảnh từ tác giả theo hướng dẫn trong README của dataset (giấy phép phi thương mại, **không được chia sẻ lại**). Đặt ảnh thành `data/<sequence>/<frame>.png`.
-
-Hai sequence được dùng:
 
 | Vai trò | Ga | Sequence | Frame có nhãn | Người / người vi phạm |
 |---|---|---|---|---|
@@ -81,9 +84,7 @@ railguard audit   --manifest data/processed/manifest.csv --out outputs/data_audi
 railguard split   --manifest data/processed/manifest.csv --out data/processed/splits.csv
 ```
 
-`split` chia **theo ga/sequence** (Stockerau là val, Fels là test, các sequence khác bị loại), nên không có frame nào của cùng một video nằm ở hai tập.
-
-Lượt kiểm tra đổi chiều (G5) cần thêm tập chia đảo vai trò val/test:
+Lượt kiểm tra đổi chiều (val Fels, test Stockerau) cần thêm tập chia đảo vai trò:
 
 ```powershell
 python -c "import pandas as pd; d=pd.read_csv('data/processed/splits.csv',dtype=str,keep_default_na=False); d['split']=d['split'].map({'val':'test','test':'val'}).fillna(d['split']); d.to_csv('data/processed/splits_swap.csv',index=False)"
@@ -91,102 +92,112 @@ python -c "import pandas as pd; d=pd.read_csv('data/processed/splits.csv',dtype=
 
 ### 3.2. Nhãn vạch L/E tự gán (đã có trong repo)
 
-RailEye3D không có toạ độ vạch, nên nhóm tự gán ba đường `L_safe`, `L_track` và `E` cho mỗi frame. Nhãn nằm ở [labels/lines/](labels/lines/); quy ước gán xem [labels/lines/README.md](labels/lines/README.md).
+RailEye3D không có toạ độ vạch, nên nhóm tự gán ba đường `L_safe`, `L_track` và `E` cho mỗi frame. Nhãn nằm ở [labels/lines/](labels/lines/); quy ước gán xem [labels/lines/README.md](labels/lines/README.md). Công cụ gán: `railguard label-lines` (giao diện web).
 
-Nhãn chỉ dùng để chọn trên val và chẩn đoán trên test, không dùng để train. Công cụ gán: `railguard label-lines` (giao diện web).
+Nhãn chỉ dùng để chọn trên val và chẩn đoán trên test. **Pipeline chạy thật không bao giờ dùng vạch gán tay.**
 
-### 3.3. danger_zone: chọn ngưỡng bộ dò vạch (protocol v2)
+### 3.3. danger_zone: chọn ngưỡng và train bộ dò vạch
 
-Roboflow Universe "Metro Detection" (CC BY 4.0): 640 ảnh từ 14 ga tàu điện ngầm Moscow, có nhãn polygon vùng nguy hiểm, kèm toạ độ L/E suy ra từ polygon và file chia theo ga (`split.json`: 10 ga train / 2 val / 2 test).
+Roboflow Universe "Metro Detection" (CC BY 4.0): 640 ảnh từ 14 ga tàu điện ngầm Moscow, nhãn polygon vùng nguy hiểm, kèm toạ độ L/E suy ra từ polygon và file chia theo ga (`split.json`: 10 ga train / 2 val / 2 test).
 
-Giải nén `danger_zone.zip` rồi đổi tên thư mục gốc `goi/` thành `data/danger_zone/`. Cấu trúc sau khi giải nén:
+Giải nén `danger_zone.zip` rồi đổi tên thư mục gốc `goi/` thành `data/danger_zone/`:
 
 ```text
 data/danger_zone/data/train/*.jpg, nhan/danger_zone_L_E_coordinates.csv, nhan/split.json
 ```
 
-## 4. Training: chọn tham số bằng dữ liệu (protocol v2, G1)
+## 4. Training
 
-Hệ thống cuối **không train mạng nơ-ron**: YOLO11 dùng trọng số COCO có sẵn. "Training" ở đây gồm hai việc:
+YOLO11m dùng trọng số COCO có sẵn, **không fine-tune**. Phần "training" gồm hai việc, đều trên danger_zone:
 
 ```powershell
-# G1: dò lưới 63 tổ hợp ngưỡng bộ dò vạch trên danger_zone train, chọn trên danger_zone val + Stockerau (CPU, khoảng 1.5–2 giờ)
+# Bộ dò vạch cổ điển: dò lưới 63 bộ ngưỡng trên train, giữ top 5, chọn trên val (CPU, khoảng 1.5–2 giờ)
 railguard m2-select --jobs 12
 
-# G1b (đối chứng): train YOLO11n-seg tô vùng nguy hiểm trên danger_zone (GPU, khoảng 17 phút)
+# Bộ dò vạch học được (đối chứng): fine-tune YOLO11n-seg tô vùng nguy hiểm (GPU, khoảng 17 phút)
 railguard seg-m2 export
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 train --device 0
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 eval --device 0
 ```
 
-Tham số train YOLO11n-seg (optimizer, learning rate, loss, augmentation) được ghi trong [docs/BAO_CAO.md](docs/BAO_CAO.md), mục 5.4. Mọi quy tắc chọn đều được khai báo kèm thời điểm **trước khi chạy**, trong `outputs/real_eval/DECISIONS.txt`.
+Tham số train YOLO11n-seg (optimizer, learning rate, loss, epoch, augmentation): báo cáo, mục 5.3. Mọi quy tắc chọn được khai báo kèm thời điểm **trước khi chạy** trong `outputs/real_eval/DECISIONS.txt`.
 
 ## 5. Testing
 
+Chạy theo thứ tự; mỗi lệnh ghi kết quả vào `outputs/real_eval/`.
+
 ```powershell
-# Giai đoạn phát triển (v1): đánh giá bộ dò vạch bằng nhãn tự gán, bảng 2x2, ablation R/F/P/H và cỡ detector
+# 1. Chọn trên val (Stockerau): bộ dò vạch, bật/tắt P/F/R/H
+railguard g2 --jobs 12
+# 2. Khoá code bằng mã băm, chấm Fels (test) MỘT lần  → bảng chính, mục 6.1
+railguard g3 --jobs 12
+# 3. Phân tích lỗi trên Fels (không đổi phương pháp)  → mục 7, ảnh ở outputs/real_eval/g4/renders/
+railguard g4 --jobs 12
+# 4. Đổi chiều: val Fels, test Stockerau  → mục 6.5
+railguard g5-swap --jobs 12
+
+# Phân tích bổ sung (chỉ đọc kết quả hoặc chỉ để báo cáo)
+python -m railguard.confusion          # confusion matrix, mục 6.1
+python -m railguard.station_compare    # cổ điển hay học được theo từng ga, mục 6.2 (RQ1)
+python -m railguard.detector_eval      # AP@0.5 và đường PR của YOLO11m, mục 6.4 (RQ3)
+python -m railguard.preprocess_eval    # CLAHE, gamma: phụ lục B
+python -m railguard.footpoint_eval     # điểm chân bằng mắt cá: phụ lục C
+
+# Bảng 2×2 tách lỗi theo module, ablation với ngưỡng chỉnh tay (mục 6.3, 6.4; phụ lục A)
 railguard eval-lines --method all --jobs 4 --out outputs/real_eval/line_eval
 railguard eval-factorial --boundary-method hsv_canny_hough --out outputs/real_eval/factorial_test_hsv_canny_hough
-railguard ablation --detectors yolo11n.pt yolo11s.pt yolo11m.pt yolo11l.pt yolo11x.pt --jobs 4 --out outputs/real_eval/ablation_v3
+railguard ablation --detectors yolo11m.pt --jobs 4 --out outputs/real_eval/ablation_v3
 
-# Protocol v2 (chạy sau G1)
-railguard g2 --jobs 12         # chọn bộ dò vạch và cấu hình trên Stockerau (val)
-railguard g3 --jobs 12         # khoá code bằng mã băm, chấm Fels (test) MỘT lần
-railguard g4 --jobs 12         # phân tích lỗi trên Fels, ảnh minh hoạ trong outputs/real_eval/g4/renders/
-railguard g5-swap --jobs 12    # đổi chiều: val Fels, test Stockerau
-python -m railguard.footpoint_eval   # so sánh điểm chân: tâm đáy box hay mắt cá (YOLO11m-Pose)
-python -m railguard.station_compare  # cổ điển hay học được: so sánh 3 bộ dò vạch theo từng ga
-python -m railguard.preprocess_eval  # tiền xử lý toàn ảnh (CLAHE, gamma) trên Stockerau
-
-# Hình trong báo cáo (cần ảnh RailEye3D và outputs/ của các lệnh trên)
-python scripts/make_report_figures.py
+# Hình trong báo cáo
+python scripts/make_report_figures.py            # cần ảnh RailEye3D
+python scripts/make_report_figures.py ablation   # chỉ hình ablation, không cần ảnh
 ```
 
-Mỗi lượt chạy ghi `metrics.json`, `predictions.csv` và `failure_cases.csv` vào `outputs/real_eval/`. Chạy lại với cùng nhãn và cùng trọng số sẽ cho lại đúng các con số trong báo cáo. Riêng YOLO-seg train trên GPU có thể lệch nhẹ giữa các máy.
+Mỗi lượt chạy ghi `metrics.json`, `predictions.csv` và `failure_cases.csv`. Chạy lại với cùng nhãn và cùng trọng số cho lại đúng các con số trong báo cáo; riêng YOLO11n-seg train trên GPU có thể lệch nhẹ giữa các máy.
 
 ## 6. Demo
 
 ```powershell
 railguard demo           # mở http://127.0.0.1:8502/
-railguard demo --check   # chạy lại pipeline của demo trên 310 frame val/test; phải khớp kết quả test 310/310
+railguard demo --check   # chạy lại pipeline của demo trên 310 frame val/test; phải khớp kết quả đánh giá 310/310
 ```
 
-1. Tải ảnh lên, hoặc chọn 1 trong 8 ảnh mẫu.
+1. Tải ảnh lên, hoặc chọn 1 trong 8 ảnh mẫu (ảnh mẫu lấy từ RailEye3D, cần có dữ liệu trên máy).
 2. Chọn phía đường ray.
 3. Bấm **Phân tích**. Mỗi ảnh mất khoảng 1–2 s trên CPU.
 
-Trang hiển thị:
-- kết luận của frame;
-- ảnh kết quả của cấu hình v2, đặt cạnh cấu hình gốc hoặc v1;
-- các bước trung gian (số box, dò được vạch hay phải dùng F, số bóng phản chiếu bị loại);
-- kết luận cho từng người.
+Trang hiển thị kết luận của frame; ảnh kết quả của hệ thống đề xuất, đặt cạnh baseline (cùng YOLO11m và bộ dò vạch, không có P/F/R/H) hoặc cùng hệ thống với ngưỡng chỉnh tay; các bước trung gian (số box, dò được vạch hay phải dùng F, số bóng phản chiếu bị R/H loại); kết luận cho từng người.
 
 Demo dùng chung code với phần đánh giá ([railguard/final_pipeline.py](railguard/final_pipeline.py)).
 
 ## 7. Cấu trúc mã nguồn
 
+Trong code, bộ dò vạch được gọi là **M2**.
+
 ```text
 RailGuard/
 ├── railguard/
-│   ├── raileye.py, splitting.py          # đọc nhãn RailEye3D, chia theo sequence, kiểm tra rò rỉ
-│   ├── boundaries.py, line_models.py     # bộ dò vạch: mặt nạ màu, Canny, Hough/RANSAC, điểm tụ
-│   ├── detection.py                      # YOLO11 bbox / pose
-│   ├── geometry.py, pipeline.py          # hình học L/E/Z, phán SAFE/DANGER/UNKNOWN, vẽ kết quả
-│   ├── single_image.py                   # các luật F, R, H
-│   ├── final_pipeline.py                 # cấu hình cuối (v2, v1, gốc), dùng chung cho đánh giá và demo
+│   ├── raileye.py, splitting.py          # đọc nhãn RailEye3D, chia theo ga, kiểm tra rò rỉ
+│   ├── preprocessing.py                  # tiền xử lý toàn ảnh (CLAHE, gamma...; thử nghiệm, không dùng)
+│   ├── detection.py                      # khối ②: YOLO11 bbox / pose
+│   ├── boundaries.py, line_models.py     # khối ③: mặt nạ màu, Canny, Hough/RANSAC, điểm tụ
+│   ├── single_image.py                   # bước F, R, H
+│   ├── geometry.py, pipeline.py          # khối ⑤: hình học L/E/Z, phán SAFE/DANGER/UNKNOWN, vẽ kết quả
+│   ├── final_pipeline.py                 # cấu hình đề xuất (và cấu hình gốc, ngưỡng chỉnh tay), dùng chung cho đánh giá và demo
+│   ├── danger_zone.py, m2_select.py      # dữ liệu Moscow, dò lưới ngưỡng bộ dò vạch
+│   ├── seg_m2.py                         # bộ dò vạch học được (YOLO11n-seg)
+│   ├── g2.py, g3.py, g4.py, g5.py        # chọn trên val, chấm test một lần, phân tích lỗi, đổi chiều
 │   ├── line_labels.py, line_labeler.py, line_eval.py   # nhãn L/E tự gán và chấm bộ dò vạch
 │   ├── evaluate.py, metrics.py           # chấm theo người/frame, ghép box theo IoU
-│   ├── factor_eval.py, ablation.py       # bảng 2x2, ablation, bootstrap
-│   ├── danger_zone.py, m2_select.py, seg_m2.py   # protocol v2: dữ liệu Moscow, G1, YOLO-seg
-│   ├── g2.py, g3.py, g4.py, g5.py        # protocol v2: G2–G5
-│   ├── footpoint_eval.py, station_compare.py   # so sánh điểm chân; so sánh bộ dò vạch theo từng ga
-│   ├── preprocess_eval.py                # kiểm tra tiền xử lý toàn ảnh (CLAHE, gamma)
+│   ├── factor_eval.py, ablation.py       # bảng 2×2, ablation, bootstrap
+│   ├── confusion.py, detector_eval.py    # confusion matrix; AP của detector
+│   ├── station_compare.py, preprocess_eval.py, footpoint_eval.py   # các phân tích bổ sung
 │   ├── demo_app.py, studio/              # web demo và công cụ gán nhãn
 │   └── cli.py                            # các lệnh `railguard ...`
 ├── labels/lines/                         # nhãn L/E tự gán (JSON)
 ├── scripts/                              # vẽ hình báo cáo, sinh dữ liệu tổng hợp cho test
 ├── tests/                                # unit test
-├── docs/                                 # báo cáo, kết quả, protocol, giải thích, hình
+├── docs/                                 # báo cáo, tài liệu làm việc, hình
 └── configs/                              # mẫu cấu hình
 ```
 

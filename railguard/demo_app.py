@@ -4,9 +4,9 @@
     railguard demo --check         # rerun the demo pipeline on every val/test frame and compare
                                    # with the reported ablation predictions, frame by frame
 
-The page runs the frozen protocol-v2 configuration (YOLO11m + M2 selected on danger_zone + R + F + P + H,
-docs/PROTOCOL_V2.md) and, side by side, either the baseline (YOLO11n + M2) or the protocol-v1 final
-(same components, hand-set M2 thresholds).
+The page runs the proposed system (YOLO11m + M2 thresholds selected on danger_zone + R + F + P + H,
+docs/BAO_CAO.md section 4) and, side by side, either the baseline (same YOLO11m and M2, no P/F/R/H)
+or the same system with hand-set M2 thresholds.
 """
 from __future__ import annotations
 
@@ -34,12 +34,12 @@ MANIFEST = ROOT / "data" / "processed" / "splits.csv"
 FELS, STOCKERAU = "red-04-01-front-left", "red-00-00-front-left"
 # (file name, sequence, frame, what it shows)
 SAMPLES = [
-    ("1_fels_00450.png", FELS, 450, "Chạy đúng: M2 dò được L và E, một người vượt vạch"),
+    ("1_fels_00450.png", FELS, 450, "Chạy đúng: dò được L và E, một người vượt vạch"),
     ("2_fels_02400.png", FELS, 2400, "R: bóng phản chiếu nằm bên kia E bị loại"),
-    ("3_fels_03540.png", FELS, 3540, "Đông người che mép: M2 bỏ cuộc, F phán theo L, H loại bóng phản chiếu"),
-    ("4_fels_04065.png", FELS, 4065, "v2 tốt hơn v1: v2 dò được E nên R loại bóng; v1 phải dùng F, H bỏ sót bóng"),
-    ("5_fels_03825.png", FELS, 3825, "v2 kém hơn v1 (lỗi chính ở G4): E dò sai, R loại nhầm người thật"),
-    ("6_fels_03795.png", FELS, 3795, "Ngược lại: v1 loại nhầm người quỳ ở mép, v2 dùng F bắt được 2/5"),
+    ("3_fels_03540.png", FELS, 3540, "Đông người che mép: bộ dò vạch bỏ cuộc, F phán theo L, H loại bóng phản chiếu"),
+    ("4_fels_04065.png", FELS, 4065, "So với ngưỡng chỉnh tay: hệ thống đề xuất dò được E nên R loại bóng; ngưỡng chỉnh tay phải dùng F, H bỏ sót bóng"),
+    ("5_fels_03825.png", FELS, 3825, "Lỗi chính (báo cáo, mục 7.1): E dò sai, R loại nhầm người thật"),
+    ("6_fels_03795.png", FELS, 3795, "Ngược lại: ngưỡng chỉnh tay loại nhầm người quỳ ở mép, hệ thống đề xuất dùng F bắt được 2/5"),
     ("7_fels_03510.png", FELS, 3510, "Thất bại: 6 người che kín mép, không dò được vạch → UNKNOWN (không báo SAFE)"),
     ("8_stockerau_00375.png", STOCKERAU, 375, "Ga khác (Stockerau)"),
 ]
@@ -171,7 +171,7 @@ def make_handler(demo: Demo):
 
 def serve(port: int = 8502, host: str = "127.0.0.1", device=None, open_browser: bool = True):
     demo = Demo(device)
-    print("Đang nạp mô hình (YOLO11m, YOLO11n)...", flush=True)
+    print("Đang nạp mô hình (YOLO11m)...", flush=True)
     demo.warm_up()
     server = ThreadingHTTPServer((host, port), make_handler(demo))
     url = f"http://{host}:{port}/"

@@ -1,13 +1,14 @@
 """Figures for docs/BAO_CAO.md.
 
     python scripts/make_report_figures.py
+    python scripts/make_report_figures.py ablation    # only the ablation chart (no RailEye3D images needed)
 
 Writes to docs/figures/:
   danger_zone_examples.jpg     Moscow danger_zone samples with derived L/E (CC BY 4.0, may be shared)
-  ablation_f1.png              ablation chart (numbers from docs/BAO_CAO.md, sections 5.3 and 6.5)
+  ablation_f1.png              ablation chart, detector fixed at YOLO11m (numbers from g3 and ablation_v3 ablation.csv)
 and to docs/figures/raileye3d/ (git-ignored: RailEye3D images are non-commercial and must not be re-hosted):
   stations.jpg                 Stockerau and Fels frames with person labels and hand-labelled L/E
-  pipeline_steps.jpg           input -> YOLO boxes + M2 lines -> final decision (Fels 04065)
+  pipeline_steps.jpg           input -> YOLO boxes + detected lines -> final decision (Fels 04065)
   failure_cases.jpg            correct / partial / wrong examples from G4
 """
 from __future__ import annotations
@@ -130,7 +131,7 @@ def pipeline_steps(seq="red-04-01-front-left", frame=4065):
     c = render(img, res)
     danger = sum(d.status == "DANGER" for d in res.decisions)
     panels = [_caption(_fit(a, 640), "(a) input image", 0.8),
-              _caption(_fit(b, 640), f"(b) YOLO11m: {len(res.detections)} boxes; M2: L (yellow), E (cyan)", 0.8),
+              _caption(_fit(b, 640), f"(b) YOLO11m: {len(res.detections)} boxes; L yellow, E cyan", 0.8),
               _caption(_fit(c, 640), f"(c) R removes {len(res.reflections)} reflection(s); {danger} DANGER", 0.8)]
     cv2.imwrite(str(OUT_RE / "pipeline_steps.jpg"), _hstack(panels), [cv2.IMWRITE_JPEG_QUALITY, 88])
 
@@ -150,34 +151,37 @@ def ablation():
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    steps = ["YOLO11m + M2", "+ R", "+ R + F", "+ R + F + P", "+ R + F + P + H"]
-    v1 = [0.653, 0.705, 0.749, 0.755, 0.788]   # BAO_CAO 5.3 (hand-set M2 thresholds)
-    v2 = [0.601, 0.621, 0.716, 0.710, 0.752]   # outputs/real_eval/g3/ablation/ablation.csv (test)
-    base = 0.649
+    # Detector fixed at YOLO11m for every bar; the first bar is the baseline (no P/F/R/H).
+    steps = ["Baseline\nYOLO11m + bộ dò vạch", "+ R", "+ R + F", "+ R + F + P", "+ R + F + P + H\n(đề xuất)"]
+    sel = [0.601, 0.621, 0.716, 0.710, 0.752]   # CĐ-chọn: outputs/real_eval/g3/ablation/ablation.csv (test)
+    hand = [0.653, 0.705, 0.749, 0.755, 0.788]  # CĐ-tay: outputs/real_eval/ablation_v3 (test, dev-test)
     blue, orange, ink, grid = "#257de0", "#f47230", "#1c2833", "#d9d9d9"
-    fig, ax = plt.subplots(figsize=(9, 4.2), dpi=160)
+    fig, ax = plt.subplots(figsize=(9, 4.4), dpi=200)
     x = np.arange(len(steps))
     w = 0.36
-    for off, vals, color, lab in ((-w / 2 - 0.01, v1, blue, "v1: hand-set M2 thresholds (dev-test)"),
-                                  (w / 2 + 0.01, v2, orange, "v2: M2 thresholds selected on danger_zone")):
+    for off, vals, color, lab in ((-w / 2 - 0.01, sel, blue, "CĐ-chọn: ngưỡng chọn bằng dữ liệu (hệ thống đề xuất)"),
+                                  (w / 2 + 0.01, hand, orange, "CĐ-tay: ngưỡng chỉnh tay (Fels đã xem khi phát triển)")):
         bars = ax.bar(x + off, vals, w, color=color, label=lab, zorder=3)
         ax.bar_label(bars, labels=[f"{v:.3f}" for v in vals], padding=3, fontsize=8, color=ink)
-    ax.axhline(base, color="#7f7f7f", lw=1.2, ls="--", zorder=2, label="baseline YOLO11n + hand-set M2 (0.649)")
     ax.set_xlim(-0.6, len(steps) - 0.4)
-    ax.set_xticks(x, steps, fontsize=9, color=ink)
+    ax.set_xticks(x, steps, fontsize=8.5, color=ink)
     ax.set_ylim(0.5, 0.85)
-    ax.set_ylabel("F1 on Fels (person level)", color=ink)
+    ax.set_ylabel("F1 theo người trên Fels (test)", color=ink, fontsize=9)
     ax.grid(axis="y", color=grid, lw=0.8, zorder=0)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
     ax.legend(frameon=False, fontsize=8.5, loc="upper left")
-    ax.set_title("Ablation on Fels: each rule added in turn", fontsize=11, color=ink, loc="left")
+    ax.set_title("Ablation trên Fels: thêm lần lượt từng bước (detector cố định YOLO11m)",
+                 fontsize=10.5, color=ink, loc="left")
     fig.tight_layout()
     fig.savefig(OUT / "ablation_f1.png")
     plt.close(fig)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["ablation"]:  # chart only: needs no RailEye3D images
+        ablation()
+        sys.exit()
     OUT_RE.mkdir(parents=True, exist_ok=True)
     ablation()
     danger_zone()

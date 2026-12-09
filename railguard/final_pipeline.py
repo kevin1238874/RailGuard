@@ -44,8 +44,8 @@ class Config:
 
     def label(self) -> str:
         parts = [self.weights.removesuffix(".pt").upper()]
-        if self.m2_params:
-            parts.append(f"M2 {self.method}*")
+        # Line detector thresholds: selected on data (CĐ-chọn) or hand-set (CĐ-tay), as in the report.
+        parts.append("CĐ-chọn" if self.m2_params else "CĐ-tay")
         parts += [k for k in ("R", "F", "P", "H") if getattr(self, k)]
         return " + ".join(parts)
 
@@ -55,7 +55,9 @@ M2_V2 = (("canny_scale", 1.4), ("hough_votes_div", 12), ("hough_minlen_frac", 0.
 FINAL = Config("final", method="lab_hough_ransac", m2_params=M2_V2)
 # Protocol v1: same components, hand-set M2 thresholds (docs/RESULTS.md, F1 0.788 on Fels).
 FINAL_V1 = Config("final_v1")
-BASELINE = Config("baseline", weights="yolo11n.pt", R=False, F=False, P=False, H=False)
+# Baseline of the report (section 4.7): same detector and line detector as FINAL, without P/F/R/H
+# (F1 0.601 on Fels), so the side-by-side view isolates what P/F/R/H add.
+BASELINE = Config("baseline", method="lab_hough_ransac", m2_params=M2_V2, R=False, F=False, P=False, H=False)
 CONFIGS = {c.name: c for c in (FINAL, FINAL_V1, BASELINE)}
 
 

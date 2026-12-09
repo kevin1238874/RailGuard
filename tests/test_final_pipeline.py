@@ -13,7 +13,7 @@ import pytest
 from railguard import demo_app
 from railguard.detection import Person
 from railguard.final_pipeline import (BASELINE, FINAL, FinalPipeline, ZoneEstimate, person_box_mask,
-                                      render, run_on_detections, to_dict)
+                                      render, run_on_detections, to_dict, with_overrides)
 from railguard.geometry import HazardZone, Segment
 from railguard.single_image import half_zone
 
@@ -116,4 +116,7 @@ def test_pipeline_loads_each_detector_once(monkeypatch):
     monkeypatch.setattr("railguard.final_pipeline.YOLODetector", Stub)
     pipe = FinalPipeline()
     pipe.detector(FINAL), pipe.detector(FINAL), pipe.detector(BASELINE)
-    assert len(made) == 2 and made[0][1] == "yolo11m.pt" and made[1][1] == "yolo11n.pt"
+    # FINAL and BASELINE share YOLO11m with the same settings, so it is loaded once
+    assert len(made) == 1 and made[0][1] == "yolo11m.pt"
+    pipe.detector(with_overrides(FINAL, weights="yolo11n.pt"))
+    assert len(made) == 2 and made[1][1] == "yolo11n.pt"

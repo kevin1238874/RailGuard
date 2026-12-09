@@ -109,8 +109,8 @@
 
     <h2>So sánh với</h2>
     <select id="compare" style="width:100%;padding:6px;border:1px solid var(--line);border-radius:8px;font:inherit">
-      <option value="baseline" selected>Cấu hình gốc (YOLO11n + M2 mặc định)</option>
-      <option value="final_v1">Cuối, protocol v1 (M2 chỉnh tay)</option>
+      <option value="baseline" selected>Baseline (YOLO11m + bộ dò vạch, không có P/F/R/H)</option>
+      <option value="final_v1">Ngưỡng chỉnh tay (CĐ-tay + P/F/R/H)</option>
       <option value="">Không so sánh</option>
     </select>
 
@@ -227,8 +227,8 @@ function stepsFor(r) {
   const lines = [
     [`Phát hiện người (YOLO11m, conf 0.50, imgsz 1280): <span class="hl">${r.detections}</span> box`, t.detect],
     [r.zone_source === 'm2'
-      ? `Dò vạch M2 (${r.config_label.includes('M2 ') ? 'tham số chọn trên danger_zone' : 'tham số chỉnh tay'}, che box người P): <span class="hl">tìm được L và E</span>`
-      : fb ? `Dò vạch M2: bỏ cuộc (${r.m2_status}) → <span class="hl">F: chỉ dò L</span>, E = biên ảnh phía đường ray`
+      ? `Dò vạch (${r.config_label.includes('CĐ-chọn') ? 'ngưỡng chọn bằng dữ liệu' : 'ngưỡng chỉnh tay'}, che box người P): <span class="hl">tìm được L và E</span>`
+      : fb ? `Dò vạch: bỏ cuộc (${r.m2_status}) → <span class="hl">F: chỉ dò L</span>, E = biên ảnh phía đường ray`
            : `Dò vạch: <span class="hl">không tìm được L</span> → không phán quyết được (UNKNOWN)`, t.zone],
     [fb ? `Lọc phản chiếu bằng H (E ≈ L + 0.507 × chiều cao): loại <span class="hl">${refl}</span>, còn ${kept}`
         : `Lọc phản chiếu bằng R (chân vượt E > 0.5 × bề rộng): loại <span class="hl">${refl}</span>, còn ${kept}`, null],
@@ -251,7 +251,7 @@ function render(data) {
     ? `Nhãn RailEye3D<br><b>${sampleInfo.gt.violations}</b> người vi phạm / <b>${sampleInfo.gt.people}</b> người` : '';
   $('views').innerHTML = data.results.map((r, i) => `
     <figure><img src="${r.overlay}" alt="${r.config_label}">
-      <figcaption><span class="tag">${{final: 'Cấu hình cuối (v2)', final_v1: 'Cuối, protocol v1', baseline: 'Cấu hình gốc'}[r.config] || r.config}</span>
+      <figcaption><span class="tag">${{final: 'Hệ thống đề xuất', final_v1: 'Ngưỡng chỉnh tay', baseline: 'Baseline'}[r.config] || r.config}</span>
         <span class="sub">· ${r.config_label} · ${r.frame.danger} DANGER, ${r.frame.safe} SAFE${r.zone_source === 'none' ? ', không có vùng' : ''}</span>
       </figcaption></figure>`).join('');
   $('steps').innerHTML = stepsFor(fin);
