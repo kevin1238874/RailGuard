@@ -3,7 +3,9 @@
     railguard g3
 
 1. Ablation on val + test with the frozen M2 (selection is recomputed on val and must equal G2).
-2. Fels: final vs base (same M2) and vs the previous final (default M2, 0.788), paired block bootstrap.
+2. Fels, paired block bootstrap: final vs base yolo11n+auto (same M2, pre-declared), vs the report's
+   baseline (same detector and M2, no P/F/R/H) and, when the protocol v1 runs exist
+   (outputs/real_eval/ablation_v3), vs the previous final (default M2, 0.788) and its base.
 3. M2 geometry on Fels: frozen thresholds vs the hand-set defaults (success@2.5% width, abstain, IoU).
 """
 from __future__ import annotations
@@ -56,7 +58,7 @@ def run(out: Path = OUT, manifest="data/processed/splits.csv", labels_dir="label
         raise NotImplementedError("learned M2 was not chosen in G2; G3 implements the classical path")
     abl = out / "ablation"
     (abl / "cache").mkdir(parents=True, exist_ok=True)
-    for f in (PREV / "cache").glob("det_*.pkl"):     # YOLO caches cover both stations        # CPU YOLO caches (val + test), unchanged
+    for f in (PREV / "cache").glob("det_*.pkl"):     # CPU YOLO caches (val + test), reused when present
         if not (abl / "cache" / f.name).exists():
             shutil.copyfile(f, abl / "cache" / f.name)
     rep = run_ablation(manifest, labels_dir, abl, splits=("val", "test"), detectors=DETECTORS,
@@ -70,17 +72,25 @@ def run(out: Path = OUT, manifest="data/processed/splits.csv", labels_dir="label
     test = table[table.split == "test"].set_index("config")
     pred = lambda d, cfg: pd.read_csv(d / "test" / cfg / "predictions.csv")
     new = frame_counts(pred(abl, final))
-    refs = [("vs_base_same_M2", frame_counts(pred(abl, "yolo11n+auto")))]
+    base = final.split("+")[0] + "+auto"      # report baseline: same detector and M2, no P/F/R/H
+    refs = [("vs_base_same_M2", frame_counts(pred(abl, "yolo11n+auto"))),       # pre-declared in DECISIONS.txt
+            ("vs_base_same_detector_M2", frame_counts(pred(abl, base)))]
     if prev is not None:      # protocol v1 runs exist only for the original direction (test = Fels)
-        refs += [("vs_old_final_default_M2", frame_counts(pred(prev, "yolo11m+auto+R+F+P+H"))),
-                 ("vs_old_base_default_M2", frame_counts(pred(prev, "yolo11n+auto")))]
+        old = {"vs_old_final_default_M2": prev / "test" / "yolo11m+auto+R+F+P+H" / "predictions.csv",
+               "vs_old_base_default_M2": prev / "test" / "yolo11n+auto" / "predictions.csv"}
+        if all(p.exists() for p in old.values()):
+            refs += [(name, frame_counts(pd.read_csv(p))) for name, p in old.items()]
+        else:
+            log(f"no protocol v1 results in {prev}: skipping the comparisons with v1 (run `railguard "
+                f"ablation --detectors yolo11n.pt yolo11s.pt yolo11m.pt yolo11l.pt yolo11x.pt --out {prev}` first)")
+            prev = None
     cmp = {}
     for name, ref in refs:
         d, lo, hi = paired_bootstrap(new, ref)
         cmp[name] = {"delta_f1": round(d, 4), "ci95": [round(lo, 4), round(hi, 4)]}
     metrics = json.loads((abl / "test" / final / "metrics.json").read_text(encoding="utf-8"))
     fr = metrics["frame_level_alert_metrics"]
-    cells = ["gt+manual", "gt+auto", "gt+auto+F", "yolo11m+manual", "yolo11m+manual+R", "yolo11n+auto", final]
+    cells = ["gt+manual", "gt+auto", "gt+auto+F", "yolo11m+manual", "yolo11m+manual+R", "yolo11n+auto", base, final]
     log("computing M2 geometry on Fels (frozen vs default thresholds)...")
     geo = {"frozen": _geometry(method, params, manifest, labels_dir, jobs),
            "default_hsv_canny_hough": _geometry("hsv_canny_hough", {}, manifest, labels_dir, jobs)}

@@ -80,8 +80,9 @@ def run(out: Path = OUT, manifest="data/processed/splits.csv", labels_dir="label
         cache = d / "cache"
         cache.mkdir(parents=True, exist_ok=True)
         src = PREV_CACHE / f"det_{Path(DET).stem}.pkl"
-        if not (cache / src.name).exists():
-            shutil.copyfile(src, cache / src.name)      # CPU YOLO cache, same as all earlier results
+        # CPU YOLO cache, same as all earlier results; without it run_ablation runs YOLO and writes one
+        if src.exists() and not (cache / src.name).exists():
+            shutil.copyfile(src, cache / src.name)
         if name == "c":
             learned_caches(cache, seg_weights, manifest, labels_dir, log=log)
         run_ablation(manifest, labels_dir, d, splits=("val",), detectors=(DET,), method=method,

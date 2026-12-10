@@ -1,6 +1,6 @@
 """Foot-point comparison on the final v2 pipeline (bbox bottom-centre vs YOLO pose ankles).
 
-    railguard footpoint
+    python -m railguard.footpoint_eval
 
 Pipeline fixed to the frozen v2 configuration: M2 lab_hough_ransac with the G2 thresholds,
 P (mask person boxes), F (L-only fallback), R (reflection filter), H (E prior in fallback frames),
