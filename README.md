@@ -34,7 +34,7 @@
 | Đối chứng: YOLO11m + bộ dò vạch học được (YOLO11n-seg) + P/F/R/H | 0.980 | 0.626 | 0.764 |
 | **Đề xuất: YOLO11m + bộ dò vạch cổ điển + P/F/R/H** | **0.971** | **0.613** | **0.752** |
 
-- Đề xuất hơn baseline **+0.151** F1 (CI 95% +0.100 đến +0.211). Theo frame: không có báo động sai nào (precision 1.000, recall 0.895).
+- Đề xuất hơn baseline **+0.151** F1 (CI 95% +0.094 đến +0.204). Theo frame: không có báo động sai nào (precision 1.000, recall 0.895).
 - Đối chứng nhỉnh hơn 0.012 nhưng không có ý nghĩa thống kê, và bộ dò học được chỉ tìm ra vùng ở 8/273 frame; phần còn lại đi qua bước F của bộ dò cổ điển (báo cáo, mục 6.1).
 
 ## 2. Installation
@@ -45,8 +45,7 @@ Python 3.10–3.12. Mọi số liệu trong báo cáo chạy trên **CPU**: Wind
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -r requirements-full.txt      # = pip install -e ".[vision,dev]"
-pip install matplotlib                    # chỉ cần để vẽ hình báo cáo
+pip install -r requirements-full.txt      # = pip install -e ".[vision,dev]"; requirements.txt giống vậy nhưng không có pytest
 python -m pytest -q                       # unit test trên dữ liệu tổng hợp, không cần ảnh thật
 ```
 
@@ -63,7 +62,7 @@ Thư mục `data/` không được commit. Cần chuẩn bị hai bộ dữ li�
 | Tập | Dữ liệu | Dùng để |
 |---|---|---|
 | Train | danger_zone: 10 ga Moscow (336 ảnh); COCO (trọng số YOLO có sẵn) | Dò lưới ngưỡng bộ dò vạch; fine-tune bộ dò học được |
-| Val | danger_zone: 2 ga (55 ảnh) + RailEye3D Stockerau (37 frame) | Chọn ngưỡng, bộ dò vạch, `conf`, κ, bật/tắt P/F/R/H |
+| Val | danger_zone: 2 ga (55 ảnh) + RailEye3D Stockerau (37 frame) | Chọn ngưỡng, bộ dò vạch, cỡ detector, `conf`, κ, bật/tắt P/F/R/H |
 | Test | RailEye3D Fels (273 frame), chấm một lần; danger_zone: 2 ga (58 ảnh, chỉ chấm bộ dò vạch) | Kết quả chính thức |
 
 Mọi tập chia **theo ga**, nên không có frame nào của cùng một video nằm ở hai tập.
@@ -120,14 +119,17 @@ railguard seg-m2 export
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 eval --device 0
 ```
 
-Tham số train YOLO11n-seg (optimizer, learning rate, loss, epoch, augmentation): báo cáo, mục 5.3. Mọi quy tắc chọn được khai báo kèm thời điểm **trước khi chạy** trong `outputs/real_eval/DECISIONS.txt`.
+Tham số train YOLO11n-seg (optimizer, learning rate, loss, epoch, augmentation): báo cáo, mục 5.3. Mọi quy tắc chọn được khai báo kèm thời điểm **trước khi chạy** trong nhật ký quyết định [docs/DECISIONS.txt](docs/DECISIONS.txt) (bản sao của `outputs/real_eval/DECISIONS.txt`); mã băm chốt nhãn vạch: [docs/labels_frozen.sha256](docs/labels_frozen.sha256).
 
 ## 5. Testing
 
-Chạy theo thứ tự; mỗi lệnh ghi kết quả vào `outputs/real_eval/`.
+Chạy theo thứ tự, sau khi đã chạy xong mục 4 (G2 cần kết quả của `m2-select` và trọng số YOLO11n-seg); mỗi lệnh ghi kết quả vào `outputs/real_eval/`.
 
 ```powershell
-# 1. Chọn trên val (Stockerau): bộ dò vạch, bật/tắt P/F/R/H
+# 0. Mốc CĐ-tay (phụ lục A; cột CĐ-tay mục 6.3, bảng 2×2 mục 6.4). Chạy trước G2/G3:
+#    G2/G3 dùng lại cache YOLO trên CPU của lượt này, và G3 so với cấu hình CĐ-tay
+railguard ablation --detectors yolo11n.pt yolo11s.pt yolo11m.pt yolo11l.pt yolo11x.pt --jobs 4 --out outputs/real_eval/ablation_v3
+# 1. Chọn trên val (Stockerau): bộ dò vạch, cỡ detector, bật/tắt P/F/R/H
 railguard g2 --jobs 12
 # 2. Khoá code bằng mã băm, chấm Fels (test) MỘT lần  → bảng chính, mục 6.1
 railguard g3 --jobs 12
@@ -143,15 +145,16 @@ python -m railguard.detector_eval      # AP@0.5 và đường PR của YOLO11m, 
 python -m railguard.preprocess_eval    # CLAHE, gamma: phụ lục B
 python -m railguard.footpoint_eval     # điểm chân bằng mắt cá: phụ lục C
 
-# Bảng 2×2 tách lỗi theo module, ablation với ngưỡng chỉnh tay (mục 6.3, 6.4; phụ lục A)
+# Giai đoạn phát triển (phụ lục A): bảy biến thể bộ dò vạch với ngưỡng chỉnh tay, bảng 2×2 với YOLO11n
 railguard eval-lines --method all --jobs 4 --out outputs/real_eval/line_eval
 railguard eval-factorial --boundary-method hsv_canny_hough --out outputs/real_eval/factorial_test_hsv_canny_hough
-railguard ablation --detectors yolo11m.pt --jobs 4 --out outputs/real_eval/ablation_v3
 
 # Hình trong báo cáo
 python scripts/make_report_figures.py            # cần ảnh RailEye3D
 python scripts/make_report_figures.py ablation   # chỉ hình ablation, không cần ảnh
 ```
+
+Các hình có ảnh RailEye3D (`docs/figures/raileye3d/`) không được commit vì giấy phép dữ liệu không cho chia sẻ lại; trên GitHub, chúng hiện là ảnh hỏng trong `docs/BAO_CAO.md`. Bản PDF nộp bài được xuất trên máy có dữ liệu, sau khi chạy `make_report_figures.py`.
 
 Mỗi lượt chạy ghi `metrics.json`, `predictions.csv` và `failure_cases.csv`. Chạy lại với cùng nhãn và cùng trọng số cho lại đúng các con số trong báo cáo; riêng YOLO11n-seg train trên GPU có thể lệch nhẹ giữa các máy.
 

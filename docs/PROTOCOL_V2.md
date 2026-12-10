@@ -1,7 +1,7 @@
 # RailGuard: Protocol thực nghiệm v2 (chọn M2 trên danger_zone, test trên Fels)
 
 > Tài liệu này mô tả protocol đang dùng từ ngày 30/11/2026. Kết quả của protocol cũ (chọn mọi thứ trên Stockerau, test trên Fels) nằm trong [RESULTS.md](RESULTS.md) và được giữ làm giai đoạn phát triển.
-> Mọi quyết định có ghi thời gian, theo đúng thứ tự thực hiện, trong `outputs/real_eval/DECISIONS.txt`.
+> Mọi quyết định có ghi thời gian, theo đúng thứ tự thực hiện, trong `outputs/real_eval/DECISIONS.txt` (bản sao: [DECISIONS.txt](DECISIONS.txt)).
 
 ## 1. Vì sao cần protocol mới
 
@@ -177,6 +177,7 @@ Trước khi chạy, toàn bộ code được khoá bằng mã băm (`DECISIONS.
 | Cấu hình cuối v2 so với | Chênh F1 | Khoảng tin cậy 95% |
 |---|---|---|
 | Gốc cùng M2 (YOLO11n) | +0.157 | +0.100 đến +0.211 |
+| Gốc cùng M2 và cùng detector (YOLO11m; baseline của BAO_CAO, F1 0.601) | +0.151 | +0.094 đến +0.204 |
 | Gốc cũ (M2 mặc định) | +0.103 | +0.045 đến +0.158 |
 | Cuối cũ (M2 mặc định) | **−0.037** | −0.073 đến −0.004 |
 

@@ -14,7 +14,7 @@
 - **Bài toán:** từ **một ảnh RGB** của camera gắn trên thân tàu, xác định mỗi hành khách trên sân ga đang **đứng vượt vạch an toàn** (DANGER), **an toàn** (SAFE), hay **không đủ bằng chứng** (UNKNOWN).
 - **Phương pháp:** pipeline 5 khối. Đóng góp chính là **bộ dò vạch bằng xử lý ảnh cổ điển** (mặt nạ màu, Canny, Hough, RANSAC, điểm tụ) cùng **bốn bước hình học** P, F, R, H xử lý người che vạch và bóng phản chiếu trên thân tàu. Người được phát hiện bằng YOLO11m có sẵn.
 - **Thực nghiệm:** chia dữ liệu **theo ga**; tham số được chọn trên tập val theo quy tắc khai báo trước; code được khoá bằng mã băm rồi chấm tập test (ga Fels) **đúng một lần**.
-- **Kết quả trên test:** F1 theo người **0.752** (precision 0.971, recall 0.613), hơn baseline **+0.151** (CI 95% +0.100 đến +0.211). Theo frame, hệ thống **không có báo động sai nào**.
+- **Kết quả trên test:** F1 theo người **0.752** (precision 0.971, recall 0.613), hơn baseline **+0.151** (CI 95% +0.094 đến +0.204). Theo frame, hệ thống **không có báo động sai nào**.
 - **Ba phát hiện chính:**
   1. **RQ1.** Bộ dò vạch học được (YOLO11n-seg train trên ga ngầm Moscow) thắng ở cả 4 ga ngầm nhưng **không dò đúng frame nào** ở ga ngoài trời; bộ dò cổ điển thắng ở cả 2 ga ngoài trời. Cách nào tốt hơn tuỳ vào ga có cùng miền với dữ liệu huấn luyện hay không.
   2. **RQ2.** Bốn bước P, F, R, H đều có đóng góp: R tăng precision, F tăng recall, H loại bóng phản chiếu khi chỉ dò được vạch an toàn.
@@ -98,7 +98,7 @@ Ngoài việc xây dựng hệ thống, đồ án trả lời ba câu hỏi. M�
 ### 2.2. Dò cạnh, đường thẳng và vạch kẻ
 
 - **Canny** [3] cho bản đồ cạnh mảnh nhờ lọc Gauss, ngưỡng kép và nối cạnh.
-- **Biến đổi Hough** [4] chuyển việc tìm đường thẳng thành bỏ phiếu trong không gian tham số; OpenCV hiện thực bản xác suất [5], trả về các đoạn thẳng. Ngưỡng phiếu và độ dài tối thiểu của nó là hai tham số được chọn bằng dữ liệu (mục 5.2).
+- **Biến đổi Hough** [4] chuyển việc tìm đường thẳng thành bỏ phiếu trong không gian tham số; OpenCV [15] hiện thực bản xác suất [5], trả về các đoạn thẳng. Ngưỡng phiếu và độ dài tối thiểu của nó là hai tham số được chọn bằng dữ liệu (mục 5.2).
 - **RANSAC** [6] khớp mô hình bền vững với điểm ngoại lai; đồ án dùng nó để khớp đường thẳng từ điểm cạnh và để suy L/E từ polygon nhãn.
 - **Dò vạch kẻ đường** trên ô tô [7] cũng lọc theo màu và hướng rồi khớp bằng Hough/RANSAC. Bài toán của đồ án khác ở góc nhìn (dọc sân ga từ thân tàu) và ở chỗ vạch thường bị người che.
 - **Điểm tụ** [16]: các đường song song trên mặt đất hội tụ về một điểm trong ảnh; bộ dò vạch dùng ràng buộc này để chọn cặp (L, E).
@@ -128,7 +128,7 @@ Nhóm chưa tìm thấy công trình nào dò vạch an toàn sân ga từ camer
 
 ### 3.1. RailEye3D: phát hiện vi phạm
 
-- **Nguồn:** RailEye3D [1]; nhãn lấy từ repo chính thức `raileye3d/raileye3d_dataset`, ảnh do tác giả dataset cấp theo giấy phép phi thương mại (không được chia sẻ lại). Bộ dữ liệu có 10 chuỗi ảnh ở 6 ga; nhóm có ảnh của **2 chuỗi ở 2 ga**.
+- **Nguồn:** RailEye3D [1]; nhãn lấy từ repo chính thức `raileye3d/raileye3d_dataset`, ảnh do tác giả dataset cấp theo giấy phép phi thương mại (không được chia sẻ lại). Bộ dữ liệu có 10 chuỗi ảnh ở 6 ga; nhóm có ảnh của **2 chuỗi ở 2 ga**. Vì giấy phép này, repo GitHub không chứa ảnh RailEye3D; các hình có ảnh RailEye3D trong báo cáo được sinh lại bằng `scripts/make_report_figures.py` trên máy có dữ liệu.
 - **Độ phân giải:** 1088×1920, camera gắn bên trái đầu tàu nhìn dọc sân ga.
 - **Nhãn của dataset:** gán thủ công, cách nhau 15 frame; gồm box người, mức che khuất (0/25/50/75/100%) và thuộc tính `beyond_safety_line`.
 - **Hai lớp:** người **vi phạm** (`beyond_safety_line` = True) và người **không vi phạm**.
@@ -159,8 +159,8 @@ Dữ liệu **mất cân bằng** (16–37% vi phạm), nên đồ án không d�
 
 RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ web `railguard label-lines`:
 - Mỗi frame có ba đường: `L_safe` (mép vạch phía sân ga), `L_track` (mép vạch phía đường ray) và `E` (mép sân ga).
-- Gán theo keyframe, nội suy giữa các keyframe, rồi **kiểm tra bằng mắt từng frame** có nhãn người (37/37 và 273/273). Công cụ gán không hiển thị box người hay nhãn vi phạm, để người gán không bị ảnh hưởng.
-- Nhãn được **chốt bằng mã băm SHA-256** trước mọi lượt đánh giá.
+- Gán theo keyframe (Stockerau 3 keyframe; Fels 1 keyframe vì khung nhìn đủ ổn định), nội suy giữa các keyframe, rồi **kiểm tra bằng mắt từng frame** có nhãn người (37/37 và 273/273). Công cụ gán không hiển thị box người hay nhãn vi phạm, để người gán không bị ảnh hưởng.
+- Nhãn được **chốt bằng mã băm SHA-256** trước mọi lượt đánh giá ([`labels_frozen.sha256`](labels_frozen.sha256)).
 - Nhãn vạch chỉ dùng để **chọn tham số trên val** và **chẩn đoán trên test** (đo sai số bộ dò vạch, tách lỗi theo module). **Pipeline chạy thật không bao giờ dùng vạch gán tay.**
 
 ### 3.3. danger_zone: dữ liệu để chọn ngưỡng và huấn luyện bộ dò vạch
@@ -191,7 +191,7 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 | Tập | Dữ liệu | Dùng để |
 |---|---|---|
 | **Train** | danger_zone: 10 ga, 336 ảnh tin cậy; COCO (trọng số YOLO có sẵn) | Dò lưới ngưỡng bộ dò vạch cổ điển; fine-tune bộ dò vạch học được |
-| **Val** | danger_zone: 2 ga, 55 ảnh + **Stockerau**: 37 frame, 252 người | Chọn ngưỡng, chọn bộ dò vạch, `conf`, κ, bật/tắt P/F/R/H |
+| **Val** | danger_zone: 2 ga, 55 ảnh + **Stockerau**: 37 frame, 252 người | Chọn ngưỡng, chọn bộ dò vạch, cỡ detector, `conf`, κ, bật/tắt P/F/R/H |
 | **Test** | **Fels**: 273 frame, 1039 người, chấm **một lần**; danger_zone: 2 ga, 58 ảnh (chỉ chấm bộ dò vạch) | Kết quả chính thức |
 
 | Tham số | Học hoặc chọn ở đâu |
@@ -199,7 +199,7 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 | Trọng số YOLO11m | COCO [10], dùng nguyên, không fine-tune |
 | Ngưỡng bộ dò vạch CĐ-chọn | Dò lưới trên danger_zone train, chọn trên val |
 | Trọng số YOLO11n-seg (đối chứng) | Fine-tune trên danger_zone train, dừng sớm theo danger_zone val |
-| Chọn bộ dò vạch, `conf`, κ, bật/tắt P/F/R/H | Stockerau (val) |
+| Chọn bộ dò vạch, cỡ detector, `conf`, κ, bật/tắt P/F/R/H | Stockerau (val) |
 | Biên 0.5 × bề rộng box của R | Cố định từ trước, không quét |
 
 **Vì sao RailEye3D không có tập train.** Hệ thống không học tham số nào trên RailEye3D. Chỉ có hai ga có ảnh; nếu dùng một ga để train thì không còn ga val hoặc test độc lập.
@@ -258,7 +258,7 @@ Tiền xử lý toàn ảnh (CLAHE, hiệu chỉnh gamma) đã được thử tr
 
 ### 4.3. Khối ②: Phát hiện người
 
-- **Detector:** YOLO11m [9], trọng số COCO [10], lớp `person`; `conf` 0.50, imgsz 1280, NMS IoU 0.7.
+- **Detector:** YOLO11m [9], trọng số COCO [10], lớp `person`; `conf` 0.50, imgsz 1280, NMS IoU 0.7. Cỡ YOLO11m được chọn trong 5 cỡ YOLO11 trên val (mục 5.2).
 - **Không fine-tune:** RailEye3D chỉ có ảnh hai ga và cả hai đã dùng làm val và test, nên không còn dữ liệu cùng miền để huấn luyện.
 - **Điểm chân:** tâm cạnh đáy của box.
 
@@ -320,18 +320,18 @@ ngưỡng chỉnh tay (CĐ-tay) ────────────────
                                          phân tích lỗi (không đổi phương pháp), đổi chiều
 ```
 
-- Mọi quy tắc chọn được **ghi kèm thời điểm trước khi chạy** trong nhật ký quyết định `DECISIONS.txt`.
+- Mọi quy tắc chọn được **ghi kèm thời điểm trước khi chạy** trong nhật ký quyết định [`DECISIONS.txt`](DECISIONS.txt).
 - Sau khi chấm Fels, **không tham số nào được đổi lại** theo kết quả test. Các thí nghiệm sau đó chỉ để phân tích.
 
 ### 5.2. Các phương án và cách chọn
 
 | | Dò vạch | Phát hiện người |
 |---|---|---|
-| Phương án | 7 biến thể × 3 hệ số Canny {0.7, 1.0, 1.4} × 3 mức Hough {lỏng, mặc định, chặt} = 63 bộ ngưỡng; ngưỡng chỉnh tay; bộ dò học được | YOLO11m; `conf` 0.10–0.80 × imgsz 640/1280 |
+| Phương án | 7 biến thể × 3 hệ số Canny {0.7, 1.0, 1.4} × 3 mức Hough {lỏng, mặc định, chặt} = 63 bộ ngưỡng; ngưỡng chỉnh tay; bộ dò học được | 5 cỡ YOLO11 (n/s/m/l/x); `conf` 0.10–0.80 × imgsz 640/1280 |
 | Vòng 1 (train) | Giữ 5 bộ ngưỡng có `success@τ` cao nhất trên danger_zone train | — |
 | Vòng 2 (val) | Trong top 5, chọn bộ có trung bình `success@τ` trên danger_zone val và Stockerau cao nhất → **CĐ-chọn** | `conf` 0.50, imgsz 1280, chọn theo F1 trên Stockerau ở giai đoạn đầu (phụ lục A.3) |
 | Vòng 3 (val) | So 3 ứng viên CĐ-chọn, CĐ-tay, Học được theo **F1 phát hiện vi phạm** trên Stockerau; hoà thì ưu tiên ứng viên được chọn trên nhiều dữ liệu hơn | — |
-| Cuối | Bật/tắt từng bước P/F/R/H: giữ nếu F1 trên val không giảm | |
+| Cuối (val) | Sau khi chọn cỡ detector, bật/tắt lần lượt R, F, P, H: giữ nếu F1 trên val không giảm | Cỡ detector: F1 trên Stockerau **với vạch gán tay** (chỉ đo detector); hoà thì lấy cỡ nhỏ hơn → **YOLO11m** (0.963, hoà YOLO11x) |
 
 ### 5.3. Tham số
 
@@ -341,7 +341,7 @@ ngưỡng chỉnh tay (CĐ-tay) ────────────────
 | Bộ dò vạch (CĐ-tay) | `hsv_canny_hough`; Canny 65/145 (ảnh xám), 35/110 (mặt nạ); Hough: cạnh ngắn/16, 0.10 × cạnh ngắn |
 | Detector | YOLO11m, `conf` 0.50, imgsz 1280, NMS IoU 0.7 |
 | R / H | Biên 0.5 × bề rộng box / κ = 0.507 |
-| YOLO11n-seg (đối chứng) | Khởi tạo từ `yolo11n-seg.pt` (COCO); tối đa 100 epoch, dừng sớm (patience 30) ở epoch 72, tốt nhất ở epoch 42; imgsz 640, batch 16. Optimizer AdamW (chọn tự động bởi Ultralytics), lr 0.002, momentum 0.9, weight decay 5e-4, warmup 3 epoch, lr giảm tuyến tính về 1%. Loss: CIoU + DFL cho box, BCE cho mask và lớp. Augmentation: mosaic (tắt 10 epoch cuối), lật ngang 0.5, HSV (0.015/0.7/0.4), tịnh tiến 0.1, scale 0.5, random erasing 0.4. Suy luận với `conf` 0.25 |
+| YOLO11n-seg (đối chứng) | Khởi tạo từ `yolo11n-seg.pt` (COCO); tối đa 100 epoch, dừng sớm (patience 30) ở epoch 72, tốt nhất ở epoch 42; imgsz 640, batch 16. Optimizer AdamW (chọn tự động bởi Ultralytics), lr 0.002, momentum 0.9, weight decay 5e-4, warmup 3 epoch, lr giảm tuyến tính về 1%. Loss: CIoU + DFL cho box, BCE cho mask và lớp. Augmentation: mosaic (tắt 10 epoch cuối), lật ngang 0.5, HSV (0.015/0.7/0.4), tịnh tiến 0.1, scale 0.5. Suy luận với `conf` 0.25 |
 
 ### 5.4. Độ đo
 
@@ -366,13 +366,13 @@ Windows 11, Intel Core i7-12650H, Python 3.11.7, PyTorch 2.15 (CPU), ultralytics
 |---|---|---|---|---|
 | Baseline: YOLO11m + CĐ-chọn | 0.743 | 0.504 | 0.601 | 194 / 67 / 191 |
 | Đối chứng: YOLO11m + Học được + P/F/R/H | 0.980 | 0.626 | 0.764 | 241 / 5 / 144 |
-| ↳ cùng đối chứng, **không có F** | 0.333 | 0.003 | 0.005 | 1 / 2 / 384 |
+| ↳ cùng đối chứng, **không có F** | 1.000 | 0.003 | 0.005 | 1 / 0 / 384 |
 | **Đề xuất: YOLO11m + CĐ-chọn + P/F/R/H** | **0.971** | **0.613** | **0.752** | 236 / 7 / 149 |
 | *Trần: box người đúng + vạch gán tay* | *1.000* | *0.875* | *0.934* | *337 / 0 / 48* |
 
 | So sánh | Chênh F1 | Khoảng tin cậy 95% |
 |---|---|---|
-| Đề xuất − Baseline | **+0.151** | +0.100 đến +0.211 |
+| Đề xuất − Baseline | **+0.151** | +0.094 đến +0.204 |
 | Đối chứng − Đề xuất | +0.012 | −0.023 đến +0.044 |
 
 - **Hệ thống đề xuất hơn baseline +0.151 F1**, khoảng tin cậy không chứa 0. Vì hai hệ thống chỉ khác nhau ở P/F/R/H, toàn bộ mức tăng đến từ bốn bước này (mục 6.3).
@@ -386,7 +386,7 @@ Windows 11, Intel Core i7-12650H, Python 3.11.7, PyTorch 2.15 (CPU), ultralytics
 
 Confusion matrix cho thấy:
 - **Gần như không báo nhầm:** chỉ 1/654 người an toàn bị phán DANGER; 6/7 FP là box thừa.
-- **Lỗi nằm ở recall và phân tán ở nhiều khối:** trong 149 người vi phạm bị bỏ lỡ, 63 do detector bỏ sót, 42 bị phán SAFE (đứng sát vạch), 25 bị R loại nhầm, 19 ở frame UNKNOWN.
+- **Lỗi nằm ở recall và phân tán ở nhiều khối:** trong 149 người vi phạm bị bỏ lỡ, 63 do detector bỏ sót, 42 bị phán SAFE (đứng sát vạch), 25 bị R loại nhầm, 19 bị phán UNKNOWN (18 ở frame không có vạch, 1 có chân nằm ngoài ảnh).
 - **R/H vừa lợi vừa hại:** loại được 69/125 box thừa (55%), nhưng loại nhầm 40 người thật (25 vi phạm, 15 an toàn); cả 40 đều do R, H không loại nhầm ai.
 
 ### 6.2. RQ1: Bộ dò vạch cổ điển hay học được?
@@ -492,7 +492,7 @@ CĐ-chọn và CĐ-tay hoà, nên chọn CĐ-chọn theo quy tắc đã khai bá
 
 ### 6.5. Khả năng tổng quát hoá
 
-**Đổi chiều (val Fels, test Stockerau).** Lặp lại bước chọn với hai ga đổi vai trò, detector cố định YOLO11m:
+**Đổi chiều (val Fels, test Stockerau).** Lặp lại toàn bộ các bước chọn trên val với hai ga đổi vai trò, đúng các quy tắc đã khai báo trước (kể cả bước chọn cỡ detector):
 
 | | Chiều chính | Đổi chiều |
 |---|---|---|
@@ -500,11 +500,13 @@ CĐ-chọn và CĐ-tay hoà, nên chọn CĐ-chọn theo quy tắc đã khai bá
 | Ngưỡng chọn bằng dữ liệu (chọn lại trên Moscow val + ga val) | `lab_hough_ransac` ×1.4, Hough chặt | `hsv_canny_hough` ×1.4, Hough chặt |
 | F1 trên val: ngưỡng chọn bằng dữ liệu / CĐ-tay / Học được | 0.963 / 0.963 / 0.950 | 0.776 / **0.788** / 0.764 |
 | Bộ dò được chọn | Ngưỡng chọn bằng dữ liệu (= CĐ-chọn, do hoà) | **CĐ-tay** |
-| F1 trên test | 0.752 | 0.963 |
-| So với baseline trên test | +0.151 | 0.000 |
+| Cỡ detector được chọn (F1 val với vạch gán tay) | YOLO11m (0.963, hoà YOLO11x) | **YOLO11n** (0.743; YOLO11m 0.735) |
+| F1 trên test | 0.752 | 0.949 |
+| So với baseline trên test (CI 95%) | +0.151 (+0.094 đến +0.204) | −0.013 (−0.039 đến 0.000) |
 
 - **Khi val là ga khó và đông người, quy trình tự chọn ra ngưỡng hợp với ga ngoài trời.** Điều này xác nhận kết luận ở RQ1: muốn chọn đúng cho một loại ga, cần val **cùng loại ga và đủ khó**.
-- Stockerau quá dễ để làm test (baseline đã đạt 0.963); chiều này chỉ cho thấy P/F/R/H không gây hại trên ga dễ.
+- **Cỡ detector không ổn định giữa hai chiều:** trên cả hai ga val, các cỡ YOLO11 chênh nhau dưới 0.03 F1, nên lựa chọn cỡ detector không có bằng chứng mạnh.
+- **Stockerau quá dễ để làm test:** baseline đã đạt 0.962. Mức −0.013 là đúng một người vi phạm (bước P làm mất người này khi đi cùng YOLO11n; với YOLO11m, cấu hình đầy đủ và baseline cùng đạt 0.963), và khoảng tin cậy chạm 0. Chiều này không kiểm chứng được lợi ích của P/F/R/H, chỉ cho thấy chúng không gây hại đáng kể trên ga dễ.
 
 **Ga mới chưa từng dùng.** Hai ga test của danger_zone chưa được dùng để chọn gì: bộ dò cổ điển dò đúng 0/58 ảnh, bộ dò học được 48/58 (mục 6.2). Kết quả này cho thấy giới hạn của từng cách khi chuyển miền, theo hai chiều ngược nhau.
 
@@ -696,6 +698,10 @@ railguard seg-m2 export
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 train --device 0
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 eval --device 0
 
+# Mốc CĐ-tay (phụ lục A, cột CĐ-tay ở mục 6.3, bảng 2×2 ở mục 6.4). Chạy trước G2/G3:
+# G2/G3 dùng lại cache YOLO trên CPU của lượt này, và G3 so với cấu hình CĐ-tay (phụ lục A.1)
+railguard ablation --detectors yolo11n.pt yolo11s.pt yolo11m.pt yolo11l.pt yolo11x.pt --jobs 4 --out outputs/real_eval/ablation_v3
+
 # Chọn trên val, khoá code, chấm Fels một lần, phân tích lỗi, đổi chiều
 railguard g2 --jobs 12
 railguard g3 --jobs 12
@@ -709,14 +715,13 @@ python -m railguard.detector_eval      # mục 6.4: AP của YOLO11m, Hình 6
 python -m railguard.preprocess_eval    # phụ lục B
 python -m railguard.footpoint_eval     # phụ lục C
 
-# Giai đoạn phát triển (phụ lục A), bảng 2×2
+# Giai đoạn phát triển (phụ lục A): bảy biến thể bộ dò vạch với ngưỡng chỉnh tay (A.2), bảng 2×2 với YOLO11n
 railguard eval-lines --method all --jobs 4 --out outputs/real_eval/line_eval
 railguard eval-factorial --boundary-method hsv_canny_hough --out outputs/real_eval/factorial_test_hsv_canny_hough
-railguard ablation --detectors yolo11m.pt --jobs 4 --out outputs/real_eval/ablation_v3
 
 # Hình
 python scripts/make_report_figures.py            # cần ảnh RailEye3D
 python scripts/make_report_figures.py ablation   # chỉ Hình 5
 ```
 
-Kết quả nằm trong `outputs/real_eval/`; nhật ký quyết định có ghi thời gian ở `outputs/real_eval/DECISIONS.txt`.
+Kết quả nằm trong `outputs/real_eval/`. Nhật ký quyết định có ghi thời gian: [`docs/DECISIONS.txt`](DECISIONS.txt) (bản sao của `outputs/real_eval/DECISIONS.txt`); mã băm chốt nhãn vạch: [`docs/labels_frozen.sha256`](labels_frozen.sha256).

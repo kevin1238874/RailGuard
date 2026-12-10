@@ -1,6 +1,6 @@
 # RailGuard: giải thích toàn bộ đồ án
 
-> Tài liệu này giải thích **đồ án đang có gì, vì sao làm như vậy, và cách đọc các con số**, theo đúng thứ tự của báo cáo [BAO_CAO.md](BAO_CAO.md). Số liệu chi tiết: [RESULTS.md](RESULTS.md); quy tắc v2: [PROTOCOL_V2.md](PROTOCOL_V2.md). Nhật ký quyết định: `outputs/real_eval/DECISIONS.txt`.
+> Tài liệu này giải thích **đồ án đang có gì, vì sao làm như vậy, và cách đọc các con số**, theo đúng thứ tự của báo cáo [BAO_CAO.md](BAO_CAO.md). Số liệu chi tiết: [RESULTS.md](RESULTS.md); quy tắc v2: [PROTOCOL_V2.md](PROTOCOL_V2.md). Nhật ký quyết định: [DECISIONS.txt](DECISIONS.txt) (bản sao của `outputs/real_eval/DECISIONS.txt`).
 
 ---
 
@@ -113,12 +113,12 @@ Chỉ YOLO11n-seg là **mô hình** theo nghĩa có trọng số được huấn
 
 Mỗi luật sinh ra để sửa **một loại lỗi đã đo được** trong lúc phân tích:
 
-| Luật | Lỗi gặp phải | Cách sửa | Hiệu quả (Fels) |
+| Luật | Lỗi gặp phải | Cách sửa | Hiệu quả (Fels, v2, như BAO_CAO mục 6.3) |
 |---|---|---|---|
-| **R** (Reflection: lọc phản chiếu) | Thân tàu bằng thép phản chiếu hành khách; YOLO phát hiện cả bóng → báo động sai | Bỏ box có chân nằm bên kia E quá 0.5 × bề rộng box | Báo động sai 80 → 9 (với vạch gán tay), recall không đổi |
-| **F** (Fallback: chỉ có L) | Ga đông, khách đứng sát cửa che mất E → bộ dò bỏ cuộc → cả frame UNKNOWN | Dò riêng L (đường có sơn phía đường ray, không có sơn phía sân ga), coi biên ảnh là E | Frame không có vạch 23 → 7 |
+| **R** (Reflection: lọc phản chiếu) | Thân tàu bằng thép phản chiếu hành khách; YOLO phát hiện cả bóng → báo động sai | Bỏ box có chân nằm bên kia E quá 0.5 × bề rộng box | Báo động sai 67 → 8 (với vạch gán tay: 80 → 9, không mất người vi phạm nào) |
+| **F** (Fallback: chỉ có L) | Ga đông, khách đứng sát cửa che mất E → bộ dò bỏ cuộc → cả frame UNKNOWN | Dò riêng L (đường có sơn phía đường ray, không có sơn phía sân ga), coi biên ảnh là E | Frame không có vạch 40 → 8; F1 +0.095 |
 | **P** (Person mask: che người) | Viền người bị nhầm thành vạch | Xoá các điểm cạnh nằm trong box người trước Hough | Chỉ có lợi khi đi cùng F |
-| **H** (Height: E theo chiều cao) | Khi dùng F thì không có E thật, nên R không chạy được → bóng phản chiếu lọt lại | Do phối cảnh, khoảng L→E tỉ lệ với chiều cao người ở cùng độ sâu: E ≈ L + κ × chiều cao box, κ = 0.507 (đo trên val) | Loại 29/32 bóng còn lại, không mất người thật nào |
+| **H** (Height: E theo chiều cao) | Khi dùng F thì không có E thật, nên R không chạy được → bóng phản chiếu lọt lại | Do phối cảnh, khoảng L→E tỉ lệ với chiều cao người ở cùng độ sâu: E ≈ L + κ × chiều cao box, κ = 0.507 (đo trên val) | Báo động sai 44 → 7, không mất người vi phạm nào |
 
 Code: [single_image.py](../railguard/single_image.py), cấu hình cuối gom lại ở [final_pipeline.py](../railguard/final_pipeline.py) (cả đánh giá lẫn demo dùng chung file này).
 
@@ -184,12 +184,15 @@ Câu nên nói khi trình bày: *"Phần dò vạch thử 7 phương pháp cổ 
 
 | Cấu hình | Precision | Recall | F1 |
 |---|---|---|---|
-| Gốc: YOLO11n + bộ dò chỉnh tay | 0.842 | 0.527 | 0.649 |
+| **Baseline:** YOLO11m + bộ dò chọn trên danger_zone, không có R/F/P/H | 0.743 | 0.504 | 0.601 |
+| Đối chứng: YOLO11m + bộ dò học được (YOLO11n-seg) + R + F + P + H | 0.980 | 0.626 | 0.764 |
 | v1: YOLO11m + bộ dò chỉnh tay + R + F + P + H | 0.963 | 0.667 | 0.788 *(lạc quan)* |
-| **v2: YOLO11m + bộ dò chọn trên danger_zone + R + F + P + H** | **0.971** | **0.613** | **0.752** *(chính thức)* |
+| **v2 (đề xuất): YOLO11m + bộ dò chọn trên danger_zone + R + F + P + H** | **0.971** | **0.613** | **0.752** *(chính thức)* |
 | Trần: box người đúng + vạch gán tay | 1.000 | 0.875 | 0.934 |
 
-- **v2 hơn gốc +0.103** (CI +0.045 đến +0.158).
+- **v2 hơn baseline +0.151** (CI +0.094 đến +0.204). Baseline dùng cùng detector và cùng bộ dò vạch với v2, nên toàn bộ mức tăng đến từ R/F/P/H.
+- *Các "gốc" khác trong tài liệu làm việc:* gốc YOLO11n cùng bộ dò vạch (F1 0.595): +0.157 (CI +0.100 đến +0.211), là phép so khai báo trước trong DECISIONS.txt; gốc YOLO11n + bộ dò chỉnh tay (F1 0.649): +0.103 (CI +0.045 đến +0.158). **Khi trình bày, chỉ dùng baseline 0.601 và +0.151** như báo cáo (xem câu hỏi ở mục 12).
+- **Đối chứng nhỉnh hơn v2 0.012 nhưng không có ý nghĩa thống kê** (CI −0.023 đến +0.044); bộ dò học được chỉ tìm ra vùng ở 8/273 frame, phần còn lại đi qua luật F (mục 5.2.5).
 - **Theo frame: precision 1.000**, nghĩa là không có frame nào bị báo động sai.
 - **Precision cao, recall thấp hơn:** hệ thống ít khi báo nhầm, nhưng vẫn bỏ sót người (chủ yếu người bị che khuất).
 - **Vì sao v2 thấp hơn v1 (−0.037)?** Hai cấu hình **giống hệt nhau**, chỉ khác ngưỡng bộ dò vạch, nên toàn bộ chênh lệch đến từ bộ dò vạch (mục 6). **Không được đổi lại ngưỡng v1 sau khi thấy kết quả test**, vì như vậy là chọn theo tập test.
@@ -279,32 +282,34 @@ Code: [footpoint_eval.py](../railguard/footpoint_eval.py).
 
 ### 5.4. Bảng 2×2: lỗi nằm ở module nào?
 
+Bảng như BAO_CAO mục 6.4: bộ dò vạch chỉnh tay, chưa có R/F/P/H.
+
 | | Vạch gán tay | Vạch tự dò |
 |---|---|---|
 | Box người đúng | 0.934 | 0.817 |
-| YOLO11n | 0.743 | 0.649 |
+| YOLO11m | 0.735 | 0.653 |
 
-- Thay box đúng bằng YOLO mất **0.17–0.19 F1**; thay vạch gán tay bằng vạch tự dò mất **0.05–0.12**.
-- → **Detector là nút thắt lớn nhất.**
+- Thay box đúng bằng YOLO11m mất **0.16–0.20 F1**; thay vạch gán tay bằng vạch tự dò mất **0.08–0.12**.
+- → **Detector là nút thắt lớn nhất**, gấp đôi bộ dò vạch. (Bảng cùng loại với YOLO11n ở giai đoạn đầu cho 0.743 / 0.649, cùng kết luận.)
 
 ### 5.5. Ablation các luật (Fels)
 
 | Cấu hình | F1 v1 | F1 v2 |
 |---|---|---|
-| YOLO11n + bộ dò vạch (gốc) | 0.649 | 0.595 |
-| YOLO11m + bộ dò vạch | 0.653 | 0.601 |
+| YOLO11n + bộ dò vạch | 0.649 | 0.595 |
+| **YOLO11m + bộ dò vạch (baseline)** | 0.653 | 0.601 |
 | + R | 0.705 | 0.621 |
 | + R + F | 0.749 | 0.716 |
 | + R + F + P | 0.755 | 0.710 |
 | **+ R + F + P + H** | **0.788** | **0.752** |
 
-Quy luật giống nhau ở cả hai bộ ngưỡng: **R tăng precision, F tăng recall, H dọn bóng phản chiếu mà F để lọt, P giúp khi đi cùng F.** So với gốc dùng cùng bộ dò vạch: +0.140 (v1), +0.157 (v2).
+Quy luật giống nhau ở cả hai bộ ngưỡng: **R tăng precision, F tăng recall, H dọn bóng phản chiếu mà F để lọt, P giúp khi đi cùng F.** So với baseline (YOLO11m, cùng bộ dò vạch): +0.135 (v1), +0.151 (v2).
 
 ### 5.6. Đổi chiều (G5: val Fels, test Stockerau)
 
 - Khi lấy **Fels (khó) làm val**, quy trình **tự chọn ngưỡng chỉnh tay** (b): F1 val (a) 0.776, **(b) 0.788**, (c) 0.764. Khớp với kết luận ở 5.2.
 - Chiều đổi chọn lại từ đầu: ứng viên (a) thành `hsv_canny_hough` ×1.4 chặt, và **detector được chọn là YOLO11n** (F1 val: n 0.743, s 0.733, m 0.735, l 0.723, x 0.714). Các cỡ chênh nhau dưới 0.03 F1, nên **lựa chọn cỡ detector không ổn định**, khớp với kết quả âm ở 5.3.2.
-- F1 trên Stockerau (test): 0.949; Stockerau quá dễ để làm test (cấu hình gốc đã đạt 0.962).
+- F1 trên Stockerau (test): **0.949**, thấp hơn baseline cùng detector (YOLO11n + bộ dò vạch, 0.962) **−0.013** (CI −0.039 đến 0.000), tức đúng một người. Stockerau quá dễ để làm test.
 - Theo protocol, mỗi chiều **chỉ chấm test cấu hình được chọn**; vì vậy bảng đổi chiều có các ô "–".
 - → Bài học: **val phải cùng miền và đủ khó** mới phân biệt được các lựa chọn.
 
@@ -399,14 +404,16 @@ Code: [demo_app.py](../railguard/demo_app.py), giao diện [studio/demo.html](..
 | [railguard/cli.py](../railguard/cli.py) | Mọi lệnh `python -m railguard ...` |
 | `tests/` | Unit test (`python -m pytest -q`) |
 | `labels/lines/` | Nhãn L/E tự gán |
-| `outputs/real_eval/` | Kết quả mọi lượt chạy và `DECISIONS.txt` (không commit) |
+| `outputs/real_eval/` | Kết quả mọi lượt chạy và `DECISIONS.txt` (không commit; bản sao nhật ký ở `docs/DECISIONS.txt`) |
 | `data/` | Ảnh RailEye3D và danger_zone (không commit; ảnh RailEye3D không được chia sẻ lại) |
 
 ---
 
 ## 12. Câu hỏi thường gặp khi bảo vệ
 
-**Kết quả chính là bao nhiêu?** F1 0.752 trên Fels theo v2 (chấm một lần, code đã khoá), hơn cấu hình gốc +0.103, không có frame báo động sai.
+**Kết quả chính là bao nhiêu?** F1 0.752 trên Fels theo v2 (chấm một lần, code đã khoá), hơn baseline (YOLO11m + cùng bộ dò vạch, không có R/F/P/H; F1 0.601) **+0.151** (CI +0.094 đến +0.204), không có frame báo động sai.
+
+**Sao DECISIONS.txt và RESULTS.md ghi +0.157, còn báo cáo ghi +0.151?** Cùng một hệ thống, khác baseline. Phép so khai báo trước dùng gốc YOLO11n (+0.157). Báo cáo dùng baseline **cùng detector YOLO11m**, để chênh lệch chỉ đến từ R/F/P/H; baseline này mạnh hơn một chút nên mức tăng nhỏ hơn (+0.151). Cả hai khoảng tin cậy đều không chứa 0.
 
 **Sao báo cáo có cả 0.788?** Đó là v1, Fels đã được xem khi thiết kế nên lạc quan. Giữ lại để so sánh và để thấy chênh lệch chỉ đến từ ngưỡng bộ dò vạch.
 

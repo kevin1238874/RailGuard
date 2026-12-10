@@ -1,0 +1,188 @@
+2026-11-29T23:25:21+07:00 M2 selected on val: hsv_canny_hough (val IoU 0.973 vs hybrid 0.882; val YOLO+auto F1 0.962 vs 0.935). Test 2x2 run once after this line.
+2026-11-29T23:27:33+07:00 Test result (run once): hsv_canny_hough YOLO+auto F1 0.649, GT-box+auto 0.817 (hybrid, evaluated on test earlier: 0.694 / 0.866). Selection kept as declared; not switched back on test evidence.
+2026-11-29T23:42:22+07:00 PRE-DECLARED before running the ablation (single-image components):
+  Components: D = detector size {yolo11n, yolo11s, yolo11m} (conf 0.50, imgsz 1280 kept);
+              R = reflection filter: drop a detection whose bbox foot lies beyond E by more than 0.5 x bbox width (margin fixed a priori, not tuned);
+              F = L-only fallback when M2 abstains: separate painted-stripe L detector, E replaced by the image border on the track side (track side = right for front-left cameras);
+              P = person masking: edge pixels inside detected person boxes removed before Hough in M2.
+  M2 base = hsv_canny_hough (selected earlier on val).
+  Selection uses VAL ONLY, cumulative in the order D -> R -> F -> P:
+    D: highest val F1 of YOLO + hand-labelled lines; ties -> smaller model.
+    R, F, P: kept if val F1 of YOLO + auto lines (with the choices so far) is not lower than without it
+             (ties kept: each component was motivated a priori by the failure analysis).
+  The final configuration is then reported on test. All variants are also reported on test as an ablation,
+  explicitly NOT used for selection. Fels was already inspected in earlier failure analyses (limitation).
+2026-11-30T00:01:03+07:00 Ablation done. Val-selected final: yolo11m + R + F + P (D won val by 0.001 over yolo11n, R/F/P tied on val and kept per rule). Test F1 0.755 vs base yolo11n+auto 0.649 (+0.106, 95% CI +0.074..+0.135).
+2026-11-30T11:29:13+07:00 PRE-DECLARED before running ablation_v2 (component H = height-based E prior for R in L-only fallback frames):
+  Motivation: in the final config 32/39 test FPs are extra boxes in fallback frames, where E = image border so R cannot fire.
+    Inspection (test, yolo11m): 27/32 are mirror images on the train body.
+  H: in a frame judged by the L-only fallback, estimate E at each detection's foot as L + kappa x box height, and drop the
+     detection if its foot lies beyond that E by more than 0.5 x box width (same margin as R). Frames with an M2 zone unchanged.
+  kappa = 0.507 = median over VAL (Stockerau) GT people of (L->E distance at the foot) / (box height), hand-labelled L/E.
+    Caveat: the same ratio was also looked at on test (median 0.45) before this declaration; kappa is NOT taken from test.
+    On val, H with GT boxes would drop 0 GT people (0 violators).
+  Selection rule (val only): appended after P in the cumulative order D -> R -> F -> P -> H; kept if val F1 not lower.
+  Everything else (detectors, conf, imgsz, M2, R margin) unchanged; YOLO/M2 caches reused from outputs/real_eval/ablation.
+2026-11-30T11:44:47+07:00 ablation_v2 done (66 earlier configs reproduce exactly). Val-selected final: yolo11m + R + F + P + H (H tied on val: 3 fallback frames, no change; kept per rule).
+  Test: F1 0.788 (P 0.963, R 0.667; TP/FP/FN 257/10/128) vs 0.755 without H (+0.034, 95% CI +0.021..+0.049); vs base yolo11n+auto +0.140 (+0.105..+0.173).
+  Frame-level unchanged (P 1.000, R 0.917, 9 UNKNOWN frames of 273).
+2026-11-30T12:26:53+07:00 kappa sensitivity (report only, after selection): test F1 0.783/0.788/0.788/0.788/0.787/0.785/0.767 for kappa 0.35/0.40/0.45/0.507/0.55/0.60/0.70.
+2026-11-30T12:43:18+07:00 PRE-DECLARED before running ablation_v3 (larger detectors):
+  Motivation: after H, 76/128 test FN are people the detector misses (mostly occluded near the train door).
+  D extended to {yolo11n, yolo11s, yolo11m, yolo11l, yolo11x}, COCO pretrained, no training; conf 0.50, imgsz 1280, NMS IoU 0.7 unchanged.
+  Same rule as before, val only: D = highest val F1 of YOLO + hand-labelled lines, ties -> smaller model; then R, F, P, H kept if val F1 not lower.
+  kappa 0.507 and R margin 0.5 unchanged. Caches for n/s/m reused from ablation_v2.
+  Known weakness (declared now): val F1 differs by ~1 person between detectors, so D is weakly identified; all detectors are reported on test.
+  weights sha256: yolo11l 9ebd0e09..., yolo11x 7bc158aa... (official ultralytics assets v8.4.0)
+2026-11-30T13:25:16+07:00 ablation_v3 done. Val D F1 (manual lines): n 0.962, s 0.950, m 0.963, l 0.938, x 0.963 -> yolo11m (tie with x -> smaller). Final unchanged: yolo11m + R + F + P + H.
+  Test (report only): full config F1 m 0.788, l 0.781, x 0.764; manual lines + R: m 0.813, l 0.802, x 0.802. Detector recall m 0.842, l 0.837, x 0.843; extra boxes 125/132/150.
+  Missed violators (yolo11m, manual lines): 68, of which 66 have occlusion >= 50% (75%: 41/48 missed, 100%: 7/7). m and x miss 65 of the same people.
+  Only 10/68 have an unmatched partial box (IoU >= 0.2, >= 80% inside the GT box); the rest have no detection nearby.
+2026-11-30T13:44:17+07:00 Demo: railguard demo runs the final config through final_pipeline.py (shared with the ablation M2 worker); demo --check: 310/310 val+test frames identical to ablation_v3. Finding while building it: on test R removes 17 real people (10 violators) in 6 frames where M2's E is misplaced; H removes none. Section 9.1 FN table corrected (detector misses 66, R removals 10).
+2026-11-30T15:01:11+07:00 PROTOCOL V2, G0 done; PRE-DECLARED before running G1 (full text: docs/PROTOCOL_V2.md §6):
+  Roles: M2 train = danger_zone train (10 stations, 336 reliable); M2 val = danger_zone val (55) + Stockerau (37);
+         end-to-end val = Stockerau; TEST = Fels, run once. Splits by station (nhan/split.json).
+  danger_zone extracted from data/danger_zone.zip: only images, label CSVs, split.json (code and .pt not used).
+  Convention check (zoomed crops, all 4 boundary types): danger_zone L = TRACK-side edge of the stripe (= our L_track); E matches.
+    -> M2 runs with new stripe_convention 'track_side_edge' on danger_zone, 'safe_side_edge' on RailEye3D (vs L_safe).
+  M2 thresholds exposed (boundaries.set_m2_params); defaults reproduce cached M2 output 310/310 (nomask and yolo11m mask).
+  Grid: 7 methods x canny_scale {0.7,1.0,1.4} x Hough level {loose (24,0.07), default (16,0.10), strict (12,0.13)} = 63.
+  Metric: success@tau, tau = 2.5% of image width (18 px danger_zone, 27.2 px RailEye3D), worst of L/E max deviation, abstain = fail.
+  Rule: top 5 on train success (ties: mean zone IoU); val score = mean(success Moscow val, success Stockerau);
+        ties -> higher train score -> fewer non-default params. Choice kept whatever follows.
+  Open: ask M2 developer which images 'Golden 4-image', moscow_1..4, holdout are (if Fels is among them, drop default combo).
+2026-11-30T15:41:56+07:00 PRE-DECLARED before training the learned M2 (YOLO11n-seg; railguard/seg_m2.py):
+  Data: danger_zone polygons (CC BY 4.0, Roboflow 'Metro Detection'), exported to YOLO-seg; train 445 / val 80 / test 115 images, by station.
+        No RailEye3D image is used for training.
+  Training (fixed, not tuned): yolo11n-seg.pt (COCO) fine-tuned, epochs 100, imgsz 640, batch 16, patience 30, seed 0,
+        deterministic, optimizer auto, ultralytics default augmentation; best.pt by ultralytics val fitness on danger_zone val.
+        Environment .venv-gpu (torch 2.14.1+cu130, RTX 4050).
+  Mask -> lines: union of instance masks, row-wise left/right mask edge below 35% height, RANSAC x=a*y+b;
+        E = track-side edge, L = platform-side edge (= L_track). Oracle check with GT polygons: success@18px 0.994/1.0/1.0 (train/val/test).
+  conf chosen on danger_zone val from {0.10, 0.25, 0.50} by success@tau (ties: IoU, then 0.25).
+  For RailEye3D, L is moved to the platform-side stripe edge with M2's paint-run code (shift_to_safe); both variants reported.
+  Pipeline choice (G2, val only): candidate M2 = G1-chosen classical vs learned (shifted). Score = mean(success Moscow val,
+        success Stockerau L_safe) with the same tau; higher wins, tie -> classical. Fels untouched until G3.
+2026-11-30T16:35:59+07:00 Learned M2 (G1b) done. Training early-stopped at epoch 72 (best epoch 42); danger_zone val mask mAP50 0.823, mAP50-95 0.686 (17 min, RTX 4050).
+  conf (Moscow val): 0.10/0.25/0.50 identical (success 0.673, IoU 0.931) -> 0.25 by tie rule.
+  Moscow test: success@18px 0.828, IoU 0.908, abstain 0. Stockerau: abstain 37/37 (both L_track and L_safe variants) -> success 0.
+  Diagnosis (conf 0.01, 4 frames): only low-confidence masks (0.10-0.31), on the dark gap between platform edge and train,
+  not on the strip between E and the stripe -> domain shift, not a post-processing bug. No re-tuning on Stockerau (rule: conf from Moscow val).
+  By the pre-declared G2 rule the learned M2 cannot win (Stockerau success 0); final choice recorded at G2.
+2026-11-30T16:41:12+07:00 AMENDED G2 rule (agreed with the user; declared BEFORE G1 reached its val stage, no G1 result seen):
+  Goal = violation detection, judged on the VAL station only (Stockerau). Fels stays untouched until G3.
+  M2 candidates for the pipeline: (a) G1-chosen classical, (b) classical with default thresholds, (c) learned (YOLO-seg, L shifted to L_safe;
+     frames where it finds no zone go to the L-only fallback F).
+  Criterion: end-to-end person-level F1 on Stockerau with YOLO11m + R + F + P + H (current config, kappa 0.507, margin 0.5).
+  Highest F1 wins; ties -> (a), then (b). Replaces the geometry-based pipeline rule declared for G1b.
+  Then the D/R/F/P/H ablation is rerun on Stockerau only with the chosen M2, selection rule unchanged.
+2026-11-30T16:45:58+07:00 G2 candidates (b) and (c) pre-computed on Stockerau (val only; does not depend on G1):
+  (b) classical defaults: F1 0.963 (TP/FP/FN 39/1/2), reproduces ablation_v3 val exactly.
+  (c) learned M2: zone found in 0/37 frames -> all frames via L-only fallback F: F1 0.950 (38/1/3).
+  Candidate (a) will be scored when G1 finishes; choice then by the amended rule (ties -> a, then b).
+2026-11-30T17:09:53+07:00 G1 done. Train top 5 (success@18px): hsv_hough_ransac c1.4 default 0.351; lab_hough_cluster c1.4 strict 0.348; lab_hough_ransac c1.4 strict 0.345;
+  hsv_canny_hough c1.4 strict 0.342; hsv_canny_hough c1.4 loose 0.342. Default combo (hsv_canny_hough c1.0 default) rank 39/63.
+  Val score = mean(Moscow val, Stockerau): lab_hough_ransac c1.4 strict 0.59631 (0.382, 0.811) vs hsv_hough_ransac c1.4 default 0.59607 (0.327, 0.865).
+  -> G1 choice (a) = lab_hough_ransac, canny_scale 1.4, hough (12, 0.13). Kept per rule.
+  Note (disclosed, NOT used): RESULTS.md 5.1 showed lab_hough_ransac with DEFAULT thresholds abstaining often on Fels (test). Not acted on: that is test information.
+2026-11-30T17:13:48+07:00 G2 done (Stockerau only). End-to-end F1 (YOLO11m+R+F+P+H): (a) 0.963 (39/1/2), (b) 0.963 (39/1/2), (c) 0.950 (38/1/3).
+  Tie (a)=(b) -> (a) per rule: pipeline M2 = lab_hough_ransac, canny_scale 1.4, hough (12, 0.13).
+  Val ablation with that M2: D -> yolo11m (0.963, tie with x -> smaller); R 0.950->0.950 kept; F 0.950->0.963 kept; P, H tie kept.
+  FINAL CONFIG (frozen for G3): yolo11m (conf 0.50, imgsz 1280) + M2 lab_hough_ransac c1.4 strict + R + F + P + H (kappa 0.507, margin 0.5).
+  Val: +0.014 F1 vs base yolo11n+auto (95% CI +0.000..+0.039). Next: G3 = Fels, run once.
+2026-11-30T17:34:27+07:00 FREEZE before G3 (no git commit, per user): sha256(railguard/*.py + g2/g2.json) prefix 8282b9999b6f28f2.
+  G3 plan: one run of the ablation on val+test with the frozen M2 (selection recomputed on val, must equal G2),
+  person/frame F1 on Fels with 95% block-bootstrap CI vs (i) base yolo11n+auto (same M2) and (ii) old final (0.788, default M2),
+  2x2 cells from the same run, M2 geometry on Fels (frozen vs default thresholds). No change to the method after this line.
+2026-11-30T17:34:54+07:00 Added after the freeze hash, evaluation-only (no method change): railguard/g3.py and the 'g3' CLI entry.
+2026-11-30T17:50:15+07:00 G3 done (Fels, single run; val selection recomputed = G2: yolo11m+auto+R+F+P+H).
+  Person-level: P 0.971, R 0.613, F1 0.752 (TP/FP/FN 236/7/149); no-zone frames 4, fallback frames 55.
+  Frame-level: P 1.000, R 0.895, F1 0.945; UNKNOWN frames 16/273.
+  vs base yolo11n+auto (same M2): +0.157 (95% CI +0.100..+0.211). vs old base (default M2, 0.649): +0.103 (+0.045..+0.158).
+  vs old final (default M2, 0.788): -0.037 (-0.073..-0.004)  -> the Moscow-selected M2 is worse on Fels.
+  M2 geometry on Fels (success@27.2px / abstain / IoU): frozen 0.487 / 0.147 / 0.773 vs default 0.601 / 0.084 / 0.871.
+  2x2 (test): GT boxes+hand lines 0.934, GT+auto 0.728 (0.863 with F), YOLO11m+hand lines+R 0.813.
+  Reported as is; no change to the method.
+2026-11-30T17:55:49+07:00 G4 done (analysis only). Fels FN 149: detector missed 63, judged SAFE 42, removed by R 25, no-zone frame 18, foot out of image 1.
+  FP 7: extra box (M2 zone) 3, extra box (fallback) 3, safe person judged DANGER 1.
+  M2 per-frame (success@27.2px) frozen vs default: both ok 111, only default ok 53, only frozen ok 22, both fail 87.
+  vs protocol v1 final (FN 128: missed 66*, SAFE 39, R 10, no-zone 12, out 1): the TP loss (257 -> 236) is R removals (+15) and no-zone frames (+6);
+  (*v1 table counted with yolo11m too). Renders: outputs/real_eval/g4/renders/.
+2026-11-30T17:56:21+07:00 PRE-DECLARED G5 swapped-direction check: manifest data/processed/splits_swap.csv (val = Fels, test = Stockerau).
+  Same rules as G1 (val stage), G2 (amended) and G3; G1 train stage reused (danger_zone only). Robustness check only:
+  Fels was already the test station of the main run, so this direction is not blind. Main result stays G3.
+2026-11-30T18:37:02+07:00 G5 swapped direction done (val = Fels, test = Stockerau).
+  G1 val stage: chosen hsv_canny_hough canny 1.4 strict (Moscow val + Fels).
+  G2 on Fels: (a) 0.776 (254/16/131), (b) defaults 0.788 (257/10/128), (c) learned 0.764 (zone in 8/273 frames) -> (b) defaults.
+  Val ablation (Fels) -> yolo11n + auto + R + F + P + H (D: yolo11n 0.743 > yolo11m 0.735 with hand lines).
+  Test Stockerau: F1 0.949 (P 1.000, R 0.902; 37/0/4), frame F1 0.986; vs base yolo11n+auto 0.962: -0.013 (95% CI -0.039..0.000).
+  M2 geometry on Stockerau: success@27.2px 0.946 (= default, same M2).
+2026-11-30T20:29:18+07:00 PRE-DECLARED foot-point comparison on the FINAL v2 pipeline (requested by the user; phase-1 comparison used YOLO11n and no R/F/P/H).
+  Pipeline fixed: M2 lab_hough_ransac c1.4 strict + P + F + R + H (kappa 0.507, margin 0.5), conf 0.50, imgsz 1280, NMS 0.7, CPU.
+  Variants: (a) bbox = current final (YOLO11m boxes, bottom-centre; numbers from G3);
+            (b) pose+bbox: YOLO11m-pose (ankles) + YOLO11m (boxes) incl. pose-only extra people, foot = bottom-centre (control);
+            (c) pose+fallback: ankles (keypoint conf >= 0.35), else bottom-centre; (d) pose+abstain: ankles, else UNKNOWN.
+  Rule (val only): choose the foot method with the highest Stockerau F1; ties -> bbox (simplest, current final). Fels reported only.
+  yolo11m-pose.pt sha256 29b17eaf3a31... (official ultralytics assets).
+2026-11-30T20:47:37+07:00 RESULT foot-point comparison on the final v2 pipeline (outputs/real_eval/footpoint_v2/).
+  Stockerau (val) F1: bbox 0.963, pose+bbox 0.963, pose+fallback 0.963, pose+abstain 0.962 -> tie -> bbox kept (rule).
+  Fels (test, reported only) F1: bbox 0.752 (= G3, check passed), pose+bbox 0.763, pose+fallback 0.777 (+0.025, CI +0.007..+0.046), pose+abstain 0.752 (P 0.987, R 0.608).
+  Note: the val station cannot separate the foot methods; the Fels gain is not used for selection (protocol v2 final stays bbox).
+2026-11-30T23:54:50+07:00 PRE-DECLARED per-station comparison of M2 approaches (REPORT ONLY; requested by the user; no method or configuration change).
+  Question: which line detector gives better results, and does the answer depend on the station?
+  Approaches: (a) classical, thresholds selected on data (lab_hough_ransac c1.4 strict = final v2);
+              (b) classical, hand-set thresholds (hsv_canny_hough c1.0 default = v1);
+              (c) learned YOLO11n-seg trained on danger_zone (conf 0.25; on RailEye3D L shifted to L_safe).
+  Stations: danger_zone val (Kievskaya, Sretensky_boulevard) and test (Avtozavodskaya, Teatralnaya), reliable images;
+            RailEye3D Stockerau (37 checked frames) and Fels (273 checked frames). Train stations excluded (c was trained on them).
+  Metric: success@2.5% width (L and E), abstain rate, zone IoU, per station. End-to-end F1 on Stockerau/Fels reuses G2/G3/G5 numbers.
+  Caveats stated in advance: Moscow test is touched for the first time (report only); Fels and Moscow images were seen before;
+  (b)'s thresholds were hand-set partly on Moscow images (Kievskaya among them), so (b) on Moscow is optimistic.
+  RESULT per-station comparison (success@2.5% width; a / b / c):
+    Kievskaya 0.321/0.214/0.357; Sretensky 0.444/0.370/1.000; Avtozavodskaya 0.000/0.000/1.000; Teatralnaya 0.000/0.000/0.697;
+    Stockerau 0.811/0.946/0.000; Fels 0.487/0.601/0.000. Aggregates reproduce G1/G1b/G3 (Moscow val a 0.382, c 0.673; Moscow test c 0.828).
+    Learned wins at all 4 Moscow stations, classical (hand-set) wins at both RailEye3D stations. No configuration change.
+2026-12-01T00:04:57+07:00 Per-station comparison extended to danger_zone TRAIN stations (report only, requested by the user) to give a full
+  train/val/test table for line detection. Train numbers are biased by construction ((c) trained there, (a) shortlisted there). No configuration change.
+  RESULT danger_zone line detection by split (correct/n; a / b / c): train 116/336, 96/336, 332/336; val 21/55, 16/55, 37/55;
+    test 0/58, 0/58, 48/58. Saved in outputs/real_eval/station_compare/splits.csv.
+2026-12-01T09:37:01+07:00 PRE-DECLARED M1 (whole-image preprocessing) check on Stockerau (REPORT ONLY; requested by the user; no configuration change).
+  Question: does CLAHE or gamma before the line detector help? M1 is applied to the image fed to M2 (main estimator and F); YOLO keeps the raw image.
+  Variants: raw (current), clahe (clip 2.0, 8x8 tiles, LAB L), gamma 1.4 (brighten, code preset), gamma 0.7 (darken).
+  M2 thresholds: (v2) lab_hough_ransac c1.4 strict = final; (v1) hsv_canny_hough c1.0 default. Thresholds NOT re-selected for M1.
+  Metrics on Stockerau (val) only: success@2.5% width (L_safe and E), abstain rate; person F1 of YOLO11m + P + F + R + H (G3 detection cache).
+  Sanity check: raw must reproduce station_compare / G2 numbers. Fels is NOT evaluated. Final v2 configuration stays raw whatever the result
+  (test already locked); a gain would be reported as future work only.
+2026-12-01T09:47:31+07:00 RESULT M1 check on Stockerau (outputs/real_eval/preprocess_m1/). Sanity check passed: raw reproduces v2 0.811 / F1 0.963, v1 0.946 / F1 0.963.
+  success@2.5% width / person F1 (raw, clahe, gamma1.4, gamma0.7):
+    v2 lab_hough_ransac: 0.811/0.963, 0.892/0.937, 0.703/0.963, 0.892/0.963
+    v1 hsv_canny_hough:  0.946/0.963, 0.703/0.923, 0.838/0.950, 0.622/0.950
+  No M1 variant beats raw on person F1. v2+clahe gains 3 line frames but R drops 2 true violators (E shifted, frames 90, 120).
+  v1 (thresholds hand-set on raw images) loses 3-12 line frames with every M1. Final configuration stays raw (as pre-declared).
+2026-12-08T12:43:57+07:00 PRE-DECLARED before running detector AP (railguard/detector_eval.py), report only:
+  Purpose: report the person detector's own quality (AP) for the report; nothing is selected or changed from it.
+  Detector fixed: yolo11m.pt (COCO, no training), imgsz 1280, NMS IoU 0.7, re-run at conf 0.001 (standard for AP); class person only.
+  Metrics per station (Stockerau val, Fels test): AP@0.5 (primary), AP@[.5:.95], 101-point interpolation, COCO-style
+  confidence-ordered matching against all labelled persons. Recall by occlusion at conf 0.50 and 0.001.
+  Check: detections with conf >= 0.50 must reproduce the frozen cache (Fels: 821 matched / 199 missed / 125 extra).
+  Known bias (declared now): reflections on the train body are not labelled, so they count as FP and lower AP.
+  Final configuration unchanged whatever the result.
+2026-12-08T12:49:07+07:00 Detector AP done (outputs/real_eval/detector_ap/detector_ap.json; docs/figures/detector_pr.png). Report only, config unchanged.
+  Check: boxes with conf >= 0.50 identical to the frozen cache in 273/273 Fels and 37/37 Stockerau frames.
+  Correction to the pre-declared check: 821/199 are after R/H filtering and exclude the 4 no-line frames, so they are not
+  the detector's own counts. The right reference is ablation_v3 yolo11m+manual (test): det recall 0.8422, extra boxes 125.
+  The re-run gives 875/1039 = 0.8422 and 125 extra: match.
+  Fels (test): AP@0.5 0.890, AP@[.5:.95] 0.680; at conf 0.50 P 0.875 R 0.842; max recall at conf 0.001: 0.944.
+  Stockerau (val): AP@0.5 0.681, AP@[.5:.95] 0.496; at conf 0.50 P 0.918 R 0.536 (79/252 people are >= 75% occluded).
+  Recall by occlusion on Fels, conf 0.50 -> 0.001: 50% 0.737 -> 0.969, 75% 0.176 -> 0.696, 100% 0.000 -> 0.259.
+2026-12-10T12:35:20+07:00 REPORT-ONLY corrections after a review of the report (no method or configuration change).
+  (1) The report's baseline is YOLO11m + the same M2 without P/F/R/H (F1 0.601 on Fels, same detector as the final), but its 95% CI
+      had been copied from the pre-declared comparison with yolo11n+auto (+0.157, +0.100..+0.211). g3.py now also reports
+      vs_base_same_detector_M2 (base = detector of the final config + same M2; paired block bootstrap, same settings, seed 0).
+      G3 re-run once to emit it (same frozen method code and caches; log outputs/real_eval/g3_rerun.log): val selection = G2;
+      ablation.csv, selection.json and all 438 per-config result files byte-identical; every earlier g3.json value unchanged.
+      New: +0.151 (95% CI +0.094..+0.204).
+  (2) Report section 6.5 (swapped direction) restored to the pre-declared G5 result: yolo11n + hand-set M2 + R + F + P + H,
+      Stockerau F1 0.949, -0.013 (95% CI -0.039..0.000). The replaced text ("detector fixed to YOLO11m", F1 0.963, 0.000) was read
+      off the ablation table and is not what the pre-declared rules select. g5.py unchanged; G5 not re-run.
+  (3) g2.py, g3.py: copy the protocol v1 caches/predictions only when outputs/real_eval/ablation_v3 exists (fresh machine).

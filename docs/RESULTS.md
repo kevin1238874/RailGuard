@@ -401,7 +401,8 @@ Tiêu chí: F1 phát hiện vi phạm theo người, với YOLO11m + R + F + P +
 
 | Cấu hình v2 so với | Chênh F1 | Khoảng tin cậy 95% |
 |---|---|---|
-| Gốc dùng cùng M2 | +0.157 | +0.100 đến +0.211 |
+| Gốc dùng cùng M2 (YOLO11n) | +0.157 | +0.100 đến +0.211 |
+| Gốc dùng cùng M2 và cùng detector (YOLO11m; baseline của BAO_CAO, F1 0.601) | +0.151 | +0.094 đến +0.204 |
 | Gốc với M2 chỉnh tay | +0.103 | +0.045 đến +0.158 |
 | v1 (M2 chỉnh tay) | **−0.037** | −0.073 đến −0.004 |
 
