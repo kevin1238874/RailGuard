@@ -78,7 +78,7 @@ Mọi tập chia **theo ga**, nên không có frame nào của cùng một video
 | Test | Fels | `red-04-01-front-left` | 273 | 1039 / 385 |
 
 ```powershell
-railguard prepare --annotations data/annotations/raileye3d_dataset --images data --out data/processed/manifest.csv
+railguard prepare --annotations data/annotations/raileye3d_dataset --images data --sequences red-00-00-front-left red-04-01-front-left --out data/processed/manifest.csv
 railguard audit   --manifest data/processed/manifest.csv --out outputs/data_audit.json
 railguard split   --manifest data/processed/manifest.csv --out data/processed/splits.csv
 ```
@@ -118,6 +118,8 @@ railguard seg-m2 export
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 train --device 0
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 eval --device 0
 ```
+
+Không có GPU: thay `--device 0` bằng `--device cpu` (train chậm hơn nhiều), hoặc đặt sẵn trọng số đã train vào `outputs/real_eval/seg_m2/train/weights/best.pt` rồi bỏ qua bước train.
 
 Tham số train YOLO11n-seg (optimizer, learning rate, loss, epoch, augmentation): báo cáo, mục 5.3. Mọi quy tắc chọn được khai báo kèm thời điểm **trước khi chạy** trong nhật ký quyết định [docs/DECISIONS.txt](docs/DECISIONS.txt) (bản sao của `outputs/real_eval/DECISIONS.txt`); mã băm chốt nhãn vạch: [docs/labels_frozen.sha256](docs/labels_frozen.sha256).
 

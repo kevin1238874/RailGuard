@@ -8,6 +8,7 @@ Criterion: person-level F1 of YOLO11m + R + F + P + H on the val station only; t
 """
 from __future__ import annotations
 
+import inspect
 import json
 import pickle
 import shutil
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import cv2
 
-from .ablation import run_ablation
+from .ablation import _detect_all, run_ablation
 from .factor_eval import usable_frames
 from .single_image import estimate_safety_line, half_zone, track_side_for
 
@@ -35,7 +36,10 @@ def learned_caches(cache: Path, weights, manifest, labels_dir, conf: float = 0.2
     from .final_pipeline import person_box_mask
     from .seg_m2 import SegM2, shift_to_safe
     usable, _, _ = usable_frames(manifest, labels_dir, ("val",))
-    dets = {d: pickle.load((cache / f"det_{Path(d).stem}.pkl").open("rb")) for d in detectors}
+    # Reuse the YOLO cache if present; on a clean machine create it exactly as run_ablation would.
+    p = {k: v.default for k, v in inspect.signature(run_ablation).parameters.items()}
+    dets = {d: _detect_all(d, usable, p["conf"], p["imgsz"], p["nms_iou"], p["device"],
+                           cache / f"det_{Path(d).stem}.pkl", log) for d in detectors}
     seg = SegM2(weights, conf, device="cpu")
     tables = {"nomask": {}, **{f"mask_{Path(d).stem}": {} for d in detectors}}
     found = 0

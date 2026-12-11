@@ -2,7 +2,7 @@
 
 > **CS406 · Xử lý ảnh và Ứng dụng.** Số liệu đo trên RailEye3D và danger_zone ngày 29–30/11/2026.
 > Báo cáo gộp v1 + v2 để đọc liền mạch: [BAO_CAO.md](BAO_CAO.md). Chi tiết protocol v2 (vai trò dữ liệu, quy tắc khai báo trước, kết quả từng giai đoạn): [PROTOCOL_V2.md](PROTOCOL_V2.md).
-> Mọi quyết định có ghi thời gian, theo đúng thứ tự thực hiện, trong `outputs/real_eval/DECISIONS.txt`.
+> Mọi quyết định có ghi thời gian, theo đúng thứ tự thực hiện, trong `outputs/real_eval/DECISIONS.txt` (bản sao: [DECISIONS.txt](DECISIONS.txt)).
 > Kết quả giai đoạn 1 (chọn ngưỡng detector, mắt cá so với bbox): [RESULTS_PHASE1.md](RESULTS_PHASE1.md).
 
 ## 0. Tóm tắt
@@ -81,7 +81,7 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 - Gán theo keyframe, nội suy giữa các keyframe, rồi kiểm tra bằng mắt **từng frame có nhãn người**: Stockerau 3 keyframe, 37/37 frame; Fels 1 keyframe, 273/273 frame.
 - Công cụ gán không hiển thị box người hay nhãn vi phạm.
 - **Kiểm tra chất lượng:** phóng to ảnh gốc 3 lần quanh nhãn ở 6 frame trải đều của Fels. Cả ba đường đều nằm sát mép thật, kể cả ở frame có người che. Khung nhìn ở Fels đủ ổn định để một keyframe là đủ.
-- **Chốt nhãn** bằng SHA-256 trước khi chạy bất kỳ đánh giá nào (`outputs/real_eval/labels_frozen.sha256`), và kiểm tra lại mã băm trước mỗi lượt chạy.
+- **Chốt nhãn** bằng SHA-256 trước khi chạy bất kỳ đánh giá nào (`outputs/real_eval/labels_frozen.sha256`, bản sao: [labels_frozen.sha256](labels_frozen.sha256)), và kiểm tra lại mã băm trước mỗi lượt chạy.
 - Nhãn do **một người** gán; chưa đo sai số giữa hai lần gán (mục 12).
 
 ### 2.2. danger_zone (dữ liệu chọn M2 ở protocol v2)

@@ -276,6 +276,8 @@ Bộ dò vạch tìm hai đường L và E trên từng ảnh qua 6 bước:
 | **f. Chọn cặp (L, E)** | Chấm điểm từng cặp: L phải có vệt sơn hẹp, đều, phía an toàn là nền sân ga; E phải là chỗ sàn sáng chuyển sang hố ray tối; L và E phải hội tụ về **cùng điểm tụ** [16]. Không cặp nào đủ tin cậy thì **bỏ cuộc** | Loại đường giả: gạch lát, bóng phản chiếu, viền vạch sơn |
 | **F: chỉ dò L** | Khi không tìm được E, tìm riêng L (có sơn phía đường ray, không có sơn phía sân ga), thay E bằng biên ảnh | Ở frame đông người, mép sân ga bị che hoàn toàn nhưng vạch sơn vẫn thấy một phần |
 
+Bước F chạy độc lập khi bộ dò chính bỏ cuộc: dùng mặt nạ màu HSV với ngưỡng Canny/Hough mặc định cố định (không dùng ngưỡng chọn bằng dữ liệu, không chạy RANSAC). Tham số đầu vào *phía đường ray* chỉ được dùng ở bước F; bộ dò chính tự nhận ra hướng từ tương phản giữa sàn ga và hố ray.
+
 Bộ dò có 7 biến thể (HSV hoặc LAB × cách gom đoạn: Hough trực tiếp, phân cụm, RANSAC, và một biến thể dùng thêm bằng chứng vùng). Biến thể và ngưỡng được chọn bằng dữ liệu (mục 5.2); hệ thống đề xuất dùng `lab_hough_ransac`.
 
 ### 4.5. Khối ④: Hậu xử lý hình học
@@ -377,7 +379,7 @@ Windows 11, Intel Core i7-12650H, Python 3.11.7, PyTorch 2.15 (CPU), ultralytics
 
 - **Hệ thống đề xuất hơn baseline +0.151 F1**, khoảng tin cậy không chứa 0. Vì hai hệ thống chỉ khác nhau ở P/F/R/H, toàn bộ mức tăng đến từ bốn bước này (mục 6.3).
 - **Đối chứng nhỉnh hơn đề xuất 0.012, nhưng chênh lệch không có ý nghĩa thống kê** (khoảng tin cậy chứa 0). Quan trọng hơn, con số 0.764 **không phải của mạng học được**: YOLO11n-seg chỉ tìm ra vùng nguy hiểm ở **8/273 frame**, 265 frame còn lại đi qua bước F của bộ dò cổ điển. Khi tắt F, đối chứng chỉ còn F1 0.005. Hệ thống đề xuất được chọn trên val theo quy tắc khai báo trước, không chọn lại theo test.
-- **Theo frame:** precision 1.000, recall 0.895, F1 0.945; 16/273 frame UNKNOWN. **Không có frame nào báo động sai.**
+- **Theo frame:** precision 1.000, recall 0.895, F1 0.945, tính trên 257/273 frame có phán quyết (độ phủ 94.1%; 16/273 frame UNKNOWN). **Không có frame nào báo động sai.**
 - **Trần 0.934:** ngay cả với box người và vạch hoàn hảo, 48 người vi phạm vẫn bị phán SAFE. Họ đứng ngay trên vạch, và nhãn tính họ là vi phạm; đây là quy ước của nhãn chứ không phải lỗi phương pháp.
 
 ![Hình 4](figures/confusion_matrix.png)
@@ -447,13 +449,13 @@ CĐ-chọn và CĐ-tay hoà, nên chọn CĐ-chọn theo quy tắc đã khai bá
 
 ![Hình 5](figures/ablation_f1.png)
 
-*Hình 5. F1 trên Fels khi thêm lần lượt từng bước, với hai bộ ngưỡng. Hai chuỗi đi song song: các bước có tác dụng như nhau với cả hai bộ ngưỡng; khoảng cách giữa hai chuỗi đến từ bộ dò vạch.*
+*Hình 5. F1 trên Fels khi thêm lần lượt từng bước, với hai bộ ngưỡng. Hai chuỗi gần như song song: tổng cộng P/F/R/H cải thiện mạnh với cả hai bộ ngưỡng; khoảng cách giữa hai chuỗi đến từ bộ dò vạch.*
 
 - **R tăng precision mạnh nhất:** FP giảm 67 → 8. Phần lớn báo động sai của baseline là bóng phản chiếu trên thân tàu. Với vạch gán tay, R giảm FP 80 → 9 mà không mất người vi phạm nào.
 - **F tăng recall mạnh nhất:** số frame không có vạch giảm từ 40 xuống 8; F1 +0.095.
 - **P chỉ có lợi khi đi cùng F.** Dùng một mình, P làm hại vì xoá luôn bằng chứng của mép sân ga. Đi cùng F, P giúp bộ dò L tìm được vạch ở nhiều frame hơn (frame không có vạch còn 4), nhưng kéo theo bóng phản chiếu trong các frame chỉ có L, nên FP tăng.
 - **H xử lý đúng phần FP đó:** trong frame chỉ có L, R không hoạt động (E là biên ảnh); H ước lượng E theo chiều cao người nên loại được bóng phản chiếu, đưa FP từ 44 về 7 mà không mất TP nào. Kết quả gần như không đổi khi κ thay đổi trong khoảng 0.40–0.60.
-- **Cả bốn bước có tác dụng cùng hướng với hai bộ ngưỡng:** +0.151 (CĐ-chọn) và +0.135 (CĐ-tay).
+- **Tổng cộng cả bốn bước cải thiện mạnh với hai bộ ngưỡng:** +0.151 (CĐ-chọn) và +0.135 (CĐ-tay). Riêng P làm F1 trung gian của CĐ-chọn giảm nhẹ (0.716 → 0.710) vì kéo thêm bóng phản chiếu, phần này được H lọc bỏ ở bước sau.
 
 ### 6.4. RQ3: Lỗi nằm ở module nào?
 
@@ -465,6 +467,7 @@ CĐ-chọn và CĐ-tay hoà, nên chọn CĐ-chọn theo quy tắc đã khai bá
 | **YOLO11m** | 0.735 | 0.653 |
 
 - **Detector làm mất 0.16–0.20 F1**, gấp đôi phần mất do bộ dò vạch (0.08–0.12).
+- **Với bộ dò CĐ-chọn** (chưa có P/F/R/H: box đúng + vạch tự dò 0.728, YOLO11m + vạch tự dò 0.601), phần mất do bộ dò vạch tăng lên 0.134–0.206, ngang với phần mất do detector (0.127–0.199), do ngưỡng chọn trên Moscow chịu domain shift. Khi thêm P/F/R/H (nhất là F), lỗi vạch giảm mạnh và detector trở lại là nút thắt lớn nhất: 63/149 người vi phạm bị bỏ lỡ là do detector bỏ sót (mục 6.1).
 
 **Chất lượng riêng của detector:**
 
@@ -506,7 +509,7 @@ CĐ-chọn và CĐ-tay hoà, nên chọn CĐ-chọn theo quy tắc đã khai bá
 
 - **Khi val là ga khó và đông người, quy trình tự chọn ra ngưỡng hợp với ga ngoài trời.** Điều này xác nhận kết luận ở RQ1: muốn chọn đúng cho một loại ga, cần val **cùng loại ga và đủ khó**.
 - **Cỡ detector không ổn định giữa hai chiều:** trên cả hai ga val, các cỡ YOLO11 chênh nhau dưới 0.03 F1, nên lựa chọn cỡ detector không có bằng chứng mạnh.
-- **Stockerau quá dễ để làm test:** baseline đã đạt 0.962. Mức −0.013 là đúng một người vi phạm (bước P làm mất người này khi đi cùng YOLO11n; với YOLO11m, cấu hình đầy đủ và baseline cùng đạt 0.963), và khoảng tin cậy chạm 0. Chiều này không kiểm chứng được lợi ích của P/F/R/H, chỉ cho thấy chúng không gây hại đáng kể trên ga dễ.
+- **Stockerau quá dễ để làm test:** baseline đã đạt 0.962. Cả 37/37 frame Stockerau đều có người vi phạm, nên chỉ số theo frame ở ga này không đo được báo động sai trên frame âm. Mức −0.013 là đúng một người vi phạm (bước P làm mất người này khi đi cùng YOLO11n; với YOLO11m, cấu hình đầy đủ và baseline cùng đạt 0.963), và khoảng tin cậy chạm 0. Chiều này không kiểm chứng được lợi ích của P/F/R/H, chỉ cho thấy chúng không gây hại đáng kể trên ga dễ.
 
 **Ga mới chưa từng dùng.** Hai ga test của danger_zone chưa được dùng để chọn gì: bộ dò cổ điển dò đúng 0/58 ảnh, bộ dò học được 48/58 (mục 6.2). Kết quả này cho thấy giới hạn của từng cách khi chuyển miền, theo hai chiều ngược nhau.
 
@@ -554,7 +557,7 @@ CĐ-chọn và CĐ-tay hoà, nên chọn CĐ-chọn theo quy tắc đã khai bá
 
 ![Hình 7](figures/raileye3d/failure_cases.jpg)
 
-*Hình 7. Ví dụ đúng, sai một phần và sai hẳn trên Fels. Đỏ: DANGER, xanh lá: SAFE, xám: UNKNOWN, khung xám nét đứt: bị R loại là bóng phản chiếu, chấm tím: điểm chân.*
+*Hình 7. Ví dụ đúng, sai một phần và sai hẳn trên Fels. Đỏ: DANGER, xanh lá: SAFE, xám: UNKNOWN, khung xám nét đứt: bị R loại là bóng phản chiếu, chấm tròn đặc cùng màu khung: điểm chân, đường trắng mảnh: vạch `L_safe` và `E` gán tay, hai vòng tròn tím ở hai góc đối diện của box: người vi phạm theo nhãn.*
 
 ## 8. Demo
 
@@ -697,6 +700,7 @@ railguard m2-select --jobs 12
 railguard seg-m2 export
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 train --device 0
 .\.venv-gpu\Scripts\python.exe -m railguard seg-m2 eval --device 0
+# Không có GPU: dùng --device cpu (chậm hơn nhiều), hoặc đặt sẵn best.pt vào outputs/real_eval/seg_m2/train/weights/
 
 # Mốc CĐ-tay (phụ lục A, cột CĐ-tay ở mục 6.3, bảng 2×2 ở mục 6.4). Chạy trước G2/G3:
 # G2/G3 dùng lại cache YOLO trên CPU của lượt này, và G3 so với cấu hình CĐ-tay (phụ lục A.1)

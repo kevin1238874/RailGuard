@@ -1,3 +1,7 @@
 2026-11-29T23:12:14+07:00
+# Hai dòng dưới: mã băm của bản checkout Windows (CRLF).
+# Bản lưu trong Git (LF, Linux/macOS):
+#   8d9746224937332d8c5c060f091862dc2941b9b39ada4a604ab8d98e5b2271c6 *labels/lines/red-00-00-front-left.json
+#   0ed47064af6dfb4ac0f76cafce138f33b30c6bfcbbf7597e71e69577164bb3a4 *labels/lines/red-04-01-front-left.json
 30ddd2bc29ad567042954b0d2b44b6d788f208255d9bbf86cf7cc318863fba44 *labels/lines/red-00-00-front-left.json
 3f8f6054af736a5e476169bdc3155384c786fca532823609fa61a57f083a2a1d *labels/lines/red-04-01-front-left.json
