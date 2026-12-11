@@ -571,7 +571,9 @@ railguard demo           # mở http://127.0.0.1:8502/
 - **Thời gian:** khoảng 1–2 giây mỗi ảnh trên CPU.
 - **Demo chạy đúng code của báo cáo:** `railguard demo --check` chạy lại toàn bộ pipeline trên 310 frame và **khớp kết quả đánh giá ở 310/310 frame**.
 
-<!-- TODO: chèn Hình 8, ảnh chụp giao diện demo (kết quả + các bước trung gian). -->
+![Hình 8](figures/raileye3d/demo_ui.png)
+
+*Hình 8. Giao diện demo với ảnh mẫu Fels, frame 450. Trái: hệ thống đề xuất; phải: baseline (cùng YOLO11m và ngưỡng CĐ-chọn, không có P/F/R/H). Vùng tô vàng: vùng nguy hiểm giữa vạch L và mép E dò được. Cả hai cùng phán 1 DANGER, 4 SAFE, khớp nhãn (5 người, 1 vi phạm).*
 
 ## 9. Kết luận và hướng phát triển
 
