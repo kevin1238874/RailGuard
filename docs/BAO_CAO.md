@@ -634,7 +634,7 @@ railguard demo           # mở http://127.0.0.1:8502/
 
 [13] H. R. Künsch. *The Jackknife and the Bootstrap for General Stationary Observations.* The Annals of Statistics, 17(3):1217–1241, 1989.
 
-[14] Roboflow Universe. *Metro Detection* (bộ dữ liệu, xuất ngày 14/11/2026, 640 ảnh, nhãn polygon "danger-zone"). Giấy phép CC BY 4.0. https://universe.roboflow.com
+[14] Roboflow Universe. *Metro Detection* (bộ dữ liệu, xuất ngày 14/11/2026, 640 ảnh, nhãn polygon "danger-zone"). Giấy phép CC BY 4.0. https://universe.roboflow.com/study-jzyvf
 
 [15] G. Bradski. *The OpenCV Library.* Dr. Dobb's Journal of Software Tools, 2000.
 

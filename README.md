@@ -97,7 +97,7 @@ Nhãn chỉ dùng để chọn trên val và chẩn đoán trên test. **Pipelin
 
 ### 3.3. danger_zone: chọn ngưỡng và train bộ dò vạch
 
-Roboflow Universe "Metro Detection" (CC BY 4.0): 640 ảnh từ 14 ga tàu điện ngầm Moscow, nhãn polygon vùng nguy hiểm, kèm toạ độ L/E suy ra từ polygon và file chia theo ga (`split.json`: 10 ga train / 2 val / 2 test).
+Roboflow Universe "Metro Detection" (CC BY 4.0, https://universe.roboflow.com/study-jzyvf): 640 ảnh từ 14 ga tàu điện ngầm Moscow, nhãn polygon vùng nguy hiểm, kèm toạ độ L/E suy ra từ polygon và file chia theo ga (`split.json`: 10 ga train / 2 val / 2 test).
 
 Giải nén `danger_zone.zip` rồi đổi tên thư mục gốc `goi/` thành `data/danger_zone/`:
 
@@ -209,7 +209,7 @@ RailGuard/
 ## 8. Nguồn tham khảo
 
 - **RailEye3D:** M. Wallner, D. Steininger, V. Widhalm, M. Schörghuber, C. Beleznai. *RGB-D Railway Platform Monitoring and Scene Understanding for Enhanced Passenger Safety.* ICPR Workshops, 2021. [doi:10.1007/978-3-030-68787-8_47](https://doi.org/10.1007/978-3-030-68787-8_47). Nhãn: https://github.com/raileye3d/raileye3d_dataset
-- **danger_zone:** Roboflow Universe, "Metro Detection", CC BY 4.0.
+- **danger_zone:** Roboflow Universe, "Metro Detection", CC BY 4.0. https://universe.roboflow.com/study-jzyvf
 - **YOLO11:** [Ultralytics](https://github.com/ultralytics/ultralytics) (AGPL-3.0), trọng số huấn luyện trên COCO.
 - **OpenCV:** Canny, Hough, các phép biến đổi màu.
 

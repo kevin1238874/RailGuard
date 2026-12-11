@@ -37,7 +37,7 @@ git clone https://github.com/raileye3d/raileye3d_dataset data/annotations/railey
 
 ### (3) danger_zone
 
-Nguồn: Roboflow Universe "Metro Detection" (CC BY 4.0), cùng nhãn L/E và file chia theo ga do nhóm chuẩn bị. Tải thư mục `danger_zone/` từ Drive của nhóm và đặt vào `data/`, để có `data/danger_zone/data/train/` và `data/danger_zone/nhan/` như cây ở mục 1. Google Drive thường nén thư mục thành một hoặc vài file zip khi tải về; giải nén tất cả vào cùng một chỗ, và kiểm tra rằng không bị lồng thêm một cấp (`data/danger_zone/danger_zone/...`).
+Nguồn: Roboflow Universe "Metro Detection" (CC BY 4.0, https://universe.roboflow.com/study-jzyvf), cùng nhãn L/E và file chia theo ga do nhóm chuẩn bị. Tải thư mục `danger_zone/` từ Drive của nhóm và đặt vào `data/`, để có `data/danger_zone/data/train/` và `data/danger_zone/nhan/` như cây ở mục 1. Google Drive thường nén thư mục thành một hoặc vài file zip khi tải về; giải nén tất cả vào cùng một chỗ, và kiểm tra rằng không bị lồng thêm một cấp (`data/danger_zone/danger_zone/...`).
 
 ### (4) File tự sinh
 
