@@ -212,8 +212,8 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
 
 ```
                  ┌─────────────────────────────────────────────┐
- Ảnh RGB ───────►│ ① TIỀN XỬ LÝ: đổi không gian màu, Gauss,     │
- + phía đường ray│    ngưỡng thích nghi, hình thái học          │
+ Ảnh RGB ───────►│ ① TIỀN XỬ LÝ: đổi không gian màu, Gauss,    │
+ + phía đường ray│    ngưỡng thích nghi, hình thái học         │
                  └──────────────┬──────────────────────────────┘
             ┌───────────────────┴─────────────────────┐
             ▼                                         ▼
@@ -228,11 +228,13 @@ RailEye3D không có toạ độ vạch, nên nhóm tự gán bằng công cụ 
             │                           └──────────────┬───────────────┘
             ▼                                          ▼  L, E (hoặc chỉ L)
  ┌─────────────────────────────────────────────────────────────────────┐
- │ ④ HẬU XỬ LÝ HÌNH HỌC: R loại bóng phản chiếu; H ước lượng E khi chỉ có L │
+ │ ④ HẬU XỬ LÝ HÌNH HỌC: R loại bóng phản chiếu;                       │
+ │    H ước lượng E khi chỉ có L                                       │
  └──────────────────────────────────┬──────────────────────────────────┘
                                     ▼
  ┌─────────────────────────────────────────────────────────────────────┐
- │ ⑤ PHÁN QUYẾT: SAFE / DANGER / UNKNOWN cho từng người; cảnh báo frame │
+ │ ⑤ PHÁN QUYẾT: SAFE / DANGER / UNKNOWN cho từng người;               │
+ │    cảnh báo theo frame                                              │
  └─────────────────────────────────────────────────────────────────────┘
 ```
 
